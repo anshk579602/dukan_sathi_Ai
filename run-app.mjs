@@ -1,0 +1,128 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const ROOT_DIR = path.dirname(__filename);
+const PRIMARY_WORKSPACE = 'C:\\Users\\Ansh\\OneDrive\\Desktop\\shopkeeper_helper';
+
+const BACKEND_DIR = fs.existsSync(path.join(ROOT_DIR, 'backend', '.venv', 'Scripts', 'python.exe'))
+  ? path.join(ROOT_DIR, 'backend')
+  : path.join(PRIMARY_WORKSPACE, 'backend');
+
+const FRONTEND_DIR = fs.existsSync(path.join(ROOT_DIR, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'))
+  ? path.join(ROOT_DIR, 'frontend')
+  : path.join(PRIMARY_WORKSPACE, 'frontend');
+
+function resolvePythonExecutable() {
+  const candidates = [
+    path.join(BACKEND_DIR, '.venv', 'Scripts', 'python.exe'),
+    path.join(PRIMARY_WORKSPACE, 'backend', '.venv', 'Scripts', 'python.exe'),
+    path.join(process.env.APPDATA || '', 'uv', 'python', 'cpython-3.13-windows-x86_64-none', 'python.exe'),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return 'python';
+}
+
+function resolveViteScript() {
+  const candidates = [
+    path.join(FRONTEND_DIR, 'node_modules', 'vite', 'bin', 'vite.js'),
+    path.join(PRIMARY_WORKSPACE, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return path.join(FRONTEND_DIR, 'node_modules', 'vite', 'bin', 'vite.js');
+}
+
+function checkPortAlive(port, checkPath = '/') {
+  return new Promise((resolve) => {
+    const req = http.get(
+      { hostname: '127.0.0.1', port, path: checkPath, timeout: 1500 },
+      (res) => {
+        res.resume();
+        resolve(true);
+      }
+    );
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
+async function main() {
+  console.log('\n======================================================');
+  console.log('  DukaanSathi AI — Full-Stack Application Launcher');
+  console.log('  "Bolkar hisaab, bina rukawat dukaan."');
+  console.log('======================================================\n');
+
+  const pythonExe = resolvePythonExecutable();
+  const viteJs = resolveViteScript();
+  const children = [];
+
+  // 1. Check / Start Backend on port 8000
+  const backendAlive = await checkPortAlive(8000, '/health');
+  if (backendAlive) {
+    console.log('✓ Backend API is already running at:  http://127.0.0.1:8000');
+  } else {
+    console.log('→ Starting FastAPI Backend Server on http://127.0.0.1:8000 ...');
+    const backendProc = spawn(
+      pythonExe,
+      ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000'],
+      { cwd: BACKEND_DIR, stdio: 'inherit' }
+    );
+    backendProc.on('error', (err) => {
+      console.error('Failed to start Backend process:', err.message);
+    });
+    children.push(backendProc);
+  }
+
+  // 2. Check / Start Frontend on port 5173
+  const frontendAlive = await checkPortAlive(5173, '/');
+  if (frontendAlive) {
+    console.log('✓ Frontend App is already running at: http://localhost:5173');
+  } else {
+    console.log('→ Starting Vite Frontend Server on http://localhost:5173 ...');
+    const frontendProc = spawn(
+      process.execPath,
+      [viteJs, '--host', '0.0.0.0', '--port', '5173'],
+      { cwd: FRONTEND_DIR, stdio: 'inherit' }
+    );
+    frontendProc.on('error', (err) => {
+      console.error('Failed to start Frontend process:', err.message);
+    });
+    children.push(frontendProc);
+  }
+
+  if (children.length === 0) {
+    console.log('\nBoth Backend (port 8000) and Frontend (port 5173) are active and ready!');
+    console.log('Open your browser to: http://localhost:5173\n');
+    return;
+  }
+
+  process.on('SIGINT', () => {
+    for (const child of children) {
+      try {
+        child.kill();
+      } catch {
+        // ignore
+      }
+    }
+    process.exit(0);
+  });
+}
+
+main().catch((err) => {
+  console.error('Launcher error:', err);
+  process.exit(1);
+});

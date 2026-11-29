@@ -603,5 +603,5 @@ This project is licensed under the **MIT License** — see the [`LICENSE`](LICEN
 ## 26. Contact and Author Information
 
 - **Author:** Ansh Kumar ,Harsh Pal, Dipika Mourya
-- **GitHub:** [@anshk579602](https://github.com/anshk579602)
+- **GitHub:** [@anshk579602](https://github.com/anshk5796020, [@harshpal8447-star](https://github.com/harshpal8447-star), [dipikamourya9721-ctrl](https://github.com/dipikamourya9721-ctrl)
 - **Repository:** [https://github.com/anshk579602/dukan_sathi_Ai](https://github.com/anshk579602/dukan_sathi_Ai)

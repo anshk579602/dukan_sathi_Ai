@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <linearGradient id="dsGreenGrad" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#166534" />
+      <stop offset="55%" stop-color="#15803D" />
+      <stop offset="100%" stop-color="#14532D" />
+    </linearGradient>
+    <linearGradient id="dsGoldGrad" x1="36" y1="44" x2="220" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="45%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <radialGradient id="dsGlow" cx="50%" cy="55%" r="50%">
+      <stop offset="0%" stop-color="#22C55E" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#14532D" stop-opacity="0" />
+    </radialGradient>
+    <filter id="softShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#052E16" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <!-- Outer Rounded Squircle Base -->
+  <rect x="10" y="10" width="236" height="236" rx="58" fill="url(#dsGreenGrad)" />
+  <circle cx="128" cy="144" r="96" fill="url(#dsGlow)">
+    <animate attributeName="r" values="84;102;84" dur="3.2s" repeatCount="indefinite" />
+    <animate attributeName="opacity" values="0.6;1;0.6" dur="3.2s" repeatCount="indefinite" />
+  </circle>
+  <rect
+    x="18"
+    y="18"
+    width="220"
+    height="220"
+    rx="50"
+    stroke="#FFFFFF"
+    stroke-opacity="0.22"
+    stroke-width="2.5"
+  />
+
+  <!-- Stylized Dukaan Storefront Awning / Canopy -->
+  <g filter="url(#softShadow)">
+    <path
+      d="M50 66C50 57.1634 57.1634 50 66 50H190C198.837 50 206 57.1634 206 66L216 92H40L50 66Z"
+      fill="url(#dsGoldGrad)"
+    />
+    <!-- Awning Vertical Stripes -->
+    <path d="M84 50L78 92" stroke="#14532D" stroke-opacity="0.22" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M128 50V92" stroke="#14532D" stroke-opacity="0.22" stroke-width="3.5" stroke-linecap="round" />
+    <path d="M172 50L178 92" stroke="#14532D" stroke-opacity="0.22" stroke-width="3.5" stroke-linecap="round" />
+
+    <!-- Scalloped Awning Edge -->
+    <path d="M40 92C40 101.941 47.835 110 57.5 110C67.165 110 75 101.941 75 92H40Z" fill="#F59E0B" />
+    <path d="M75 92C75 101.941 82.835 110 92.5 110C102.165 110 110 101.941 110 92H75Z" fill="#D97706" />
+    <path d="M110 92C110 101.941 118.059 110 128 110C137.941 110 146 101.941 146 92H110Z" fill="#FBBF24" />
+    <path d="M146 92C146 101.941 153.835 110 163.5 110C173.165 110 181 101.941 181 92H146Z" fill="#D97706" />
+    <path d="M181 92C181 101.941 188.835 110 198.5 110C208.165 110 216 101.941 216 92H181Z" fill="#F59E0B" />
+  </g>
+
+  <!-- Animated Soundwave Bars (Left) -->
+  <rect x="44" y="144" width="8" height="20" rx="4" fill="#FDE68A">
+    <animate attributeName="y" values="146;134;146" dur="1.4s" repeatCount="indefinite" />
+    <animate attributeName="height" values="16;40;16" dur="1.4s" repeatCount="indefinite" />
+  </rect>
+  <rect x="64" y="134" width="8" height="40" rx="4" fill="#FBBF24">
+    <animate attributeName="y" values="132;144;132" dur="1.1s" repeatCount="indefinite" />
+    <animate attributeName="height" values="44;20;44" dur="1.1s" repeatCount="indefinite" />
+  </rect>
+
+  <!-- Animated Soundwave Bars (Right) -->
+  <rect x="184" y="134" width="8" height="40" rx="4" fill="#FBBF24">
+    <animate attributeName="y" values="132;144;132" dur="1.1s" repeatCount="indefinite" />
+    <animate attributeName="height" values="44;20;44" dur="1.1s" repeatCount="indefinite" />
+  </rect>
+  <rect x="204" y="144" width="8" height="20" rx="4" fill="#FDE68A">
+    <animate attributeName="y" values="146;134;146" dur="1.4s" repeatCount="indefinite" />
+    <animate attributeName="height" values="16;40;16" dur="1.4s" repeatCount="indefinite" />
+  </rect>
+
+  <!-- Central Voice Microphone & Rupee Core -->
+  <g filter="url(#softShadow)">
+    <rect x="106" y="116" width="44" height="62" rx="22" fill="#FFFFFF" />
+    <path
+      d="M88 148C88 170.091 105.909 188 128 188C150.091 188 168 170.091 168 148"
+      stroke="#FFFFFF"
+      stroke-width="10"
+      stroke-linecap="round"
+    />
+    <path d="M128 188V210" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" />
+    <path d="M104 210H152" stroke="#FBBF24" stroke-width="10" stroke-linecap="round" />
+
+    <!-- Indian Rupee Symbol inside Microphone Capsule -->
+    <text
+      x="128"
+      y="158"
+      text-anchor="middle"
+      fill="#166534"
+      font-family="Inter, Manrope, system-ui, sans-serif"
+      font-weight="900"
+      font-size="32"
+    >₹</text>
+  </g>
+
+  <!-- AI Sparkle Star at Top Right -->
+  <path
+    d="M206 30L209 38L217 41L209 44L206 52L203 44L195 41L203 38L206 30Z"
+    fill="#FEF08A"
+  >
+    <animate attributeName="opacity" values="0.4;1;0.4" dur="2s" repeatCount="indefinite" />
+  </path>
+</svg>

@@ -1,0 +1,12 @@
+{
+  "name": "dukaansathi-ai-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "description": "DukaanSathi AI — Voice-First Business Management Copilot",
+  "scripts": {
+    "dev": "node run-app.mjs",
+    "start": "node run-app.mjs",
+    "build": "npm --prefix frontend run build",
+    "test": "npm --prefix frontend run test"
+  }
+}

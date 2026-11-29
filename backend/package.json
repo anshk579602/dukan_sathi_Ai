@@ -1,0 +1,10 @@
+{
+  "name": "dukaansathi-backend-launcher",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Convenience npm scripts when running from backend directory",
+  "scripts": {
+    "dev": "node ../run-app.mjs",
+    "start": "node ../run-app.mjs"
+  }
+}

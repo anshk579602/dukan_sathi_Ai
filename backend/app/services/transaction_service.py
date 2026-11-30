@@ -135,7 +135,13 @@ def create_transaction(
             )
 
     payment_status = "credit_due" if req.transaction_type == "credit_sale" else "completed"
-    payment_mode = "khata" if req.transaction_type == "credit_sale" else req.payment_mode
+    if req.transaction_type == "credit_sale":
+        payment_mode = "khata"
+    elif req.transaction_type == "repayment" and req.payment_mode == "khata":
+        # Repayment always reduces udhaar via real settlement mode (cash/upi), never khata credit
+        payment_mode = "cash"
+    else:
+        payment_mode = req.payment_mode
 
     tx = Transaction(
         shop_id=shop.id,
@@ -171,7 +177,7 @@ def create_transaction(
             customer_id=customer.id,
             transaction_id=tx.id,
             amount_paise=amount_paise,
-            payment_mode=req.payment_mode,
+            payment_mode=payment_mode,
             previous_balance_paise=prev_bal,
             new_balance_paise=new_bal,
             notes=req.description,

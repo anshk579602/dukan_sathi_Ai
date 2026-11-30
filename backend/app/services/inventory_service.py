@@ -15,21 +15,108 @@ from app.schemas import (
     milli_to_qty,
 )
 
-# Built-in Hindi/Hinglish/English synonym dictionary for smart matching
+# Built-in Hindi/Hinglish/English synonym dictionary across retail categories (Kirana, Sabzi, Cafe, Dairy, Bakery, etc.)
 COMMON_PRODUCT_SYNONYMS: dict[str, list[str]] = {
-    "chini": ["chini", "sugar", "shakkar", "cheeni", "चीनी"],
-    "dal": ["dal", "daal", "toor dal", "arhar dal", "moong dal", "masoor dal", "दाल"],
-    "pyaj": ["pyaj", "pyaaz", "onion", "kanda", "प्याज"],
-    "aloo": ["aloo", "alu", "potato", "batata", "आलू"],
-    "milk": ["milk", "doodh", "dudh", "amul milk", "दूध"],
+    # Kirana & Staples
+    "chini": ["chini", "sugar", "shakkar", "cheeni", "चीनी", "शक्कर"],
+    "dal": ["dal", "daal", "toor dal", "arhar dal", "moong dal", "masoor dal", "chana dal", "दाल"],
     "atta": ["atta", "aata", "wheat flour", "gehu atta", "आटा"],
     "chawal": ["chawal", "rice", "basmati", "चावल"],
-    "tel": ["tel", "oil", "mustard oil", "sunflower oil", "तेल"],
+    "tel": ["tel", "oil", "mustard oil", "sunflower oil", "refined oil", "तेल"],
     "namak": ["namak", "salt", "tata salt", "नमक"],
-    "chai": ["chai", "tea", "chai patti", "चाय"],
-    "biscuit": ["biscuit", "parle g", "britannia", "बिस्किट"],
+    "biscuit": ["biscuit", "biscuits", "parle g", "britannia", "बिस्किट"],
     "sabun": ["sabun", "soap", "dettol", "lifebuoy", "साबुन"],
+    "masala": ["masala", "spices", "haldi", "jeera", "garam masala", "मसाला"],
+    "besan": ["besan", "gram flour", "बेसन"],
+    "maida": ["maida", "flour", "मैदा"],
+    "suji": ["suji", "sooji", "rava", "सूजी"],
+    "poha": ["poha", "pohe", "पोहा"],
+    # Vegetables & Fruits (Sabzi)
+    "pyaj": ["pyaj", "pyaaz", "onion", "onions", "kanda", "प्याज"],
+    "aloo": ["aloo", "alu", "aalu", "potato", "potatoes", "batata", "आलू"],
+    "tamatar": ["tamatar", "tomato", "tomatoes", "टमाटर"],
+    "bhindi": ["bhindi", "ladyfinger", "lady finger", "okra", "भिंडी", "भिन्डी"],
+    "gobi": ["gobi", "gobhi", "phool gobi", "phoolgobhi", "cauliflower", "गोभी", "गोबी", "फूलगोभी"],
+    "patta gobi": ["patta gobi", "pattagobhi", "band gobi", "cabbage", "पत्ता गोभी"],
+    "dhaniya": ["dhaniya", "dhania", "hara dhaniya", "coriander", "धनिया"],
+    "mirch": ["mirch", "mirchi", "hari mirch", "chilli", "chili", "मिर्च", "हरी मिर्च"],
+    "adrak": ["adrak", "ginger", "अदरक"],
+    "lehsun": ["lehsun", "lahsun", "garlic", "लहसुन"],
+    "baingan": ["baingan", "brinjal", "eggplant", "बैंगन"],
+    "lauki": ["lauki", "ghiya", "bottle gourd", "लौकी"],
+    "palak": ["palak", "spinach", "पालक"],
+    "matar": ["matar", "peas", "green peas", "मटर"],
+    "gajar": ["gajar", "carrot", "carrots", "गाजर"],
+    "mooli": ["mooli", "muli", "radish", "मूली"],
+    "kheera": ["kheera", "khira", "cucumber", "खीरा"],
+    "nimbu": ["nimbu", "neembu", "lemon", "नींबू"],
+    "shimla mirch": ["shimla mirch", "capsicum", "शिमला मिर्च"],
+    "karela": ["karela", "bitter gourd", "करेला"],
+    "torai": ["torai", "turai", "ridge gourd", "तोरी"],
+    "seb": ["seb", "apple", "apples", "सेब"],
+    "kela": ["kela", "banana", "bananas", "केला"],
+    "aam": ["aam", "mango", "mangoes", "आम"],
+    # Dairy & Bakery
+    "milk": ["milk", "doodh", "dudh", "amul milk", "दूध"],
+    "dahi": ["dahi", "curd", "yogurt", "दही"],
+    "paneer": ["paneer", "cottage cheese", "पनीर"],
+    "butter": ["butter", "makkhan", "makhan", "मक्खन"],
+    "bread": ["bread", "double roti", "ब्रेड"],
+    # Tea Stall & Cafe
+    "chai": ["chai", "tea", "masala chai", "chai patti", "kulhad chai", "चाय"],
+    "coffee": ["coffee", "cold coffee", "hot coffee", "कॉफी", "कॉफ़ी"],
+    "maggi": ["maggi", "maggie", "noodles", "मैगी"],
+    "samosa": ["samosa", "samose", "समोसा"],
+    "cold drink": ["cold drink", "coke", "pepsi", "sprite", "thums up", "कोल्ड ड्रिंक"],
+    "bun maska": ["bun maska", "bun", "maska bun", "बन मस्का"],
+    "sandwich": ["sandwich", "sandwiches", "सैंडविच"],
+    "burger": ["burger", "burgers", "बर्गर"],
+    "pasta": ["pasta", "पास्ता"],
+    "momos": ["momos", "momo", "मोमोज"],
+    "kachori": ["kachori", "kachodi", "कचौड़ी"],
+    "patties": ["patties", "patty", "पफ", "पैटीज"],
+    "lassi": ["lassi", "लस्सी"],
+    "juice": ["juice", "जूस"],
+    "water": ["water", "pani", "paani", "mineral water", "पानी"],
 }
+
+_VEG_ITEMS = {
+    "pyaj", "aloo", "tamatar", "bhindi", "gobi", "patta gobi", "dhaniya", "mirch",
+    "adrak", "lehsun", "baingan", "lauki", "palak", "matar", "gajar", "mooli",
+    "kheera", "nimbu", "shimla mirch", "karela", "torai", "seb", "kela", "aam",
+}
+_CAFE_ITEMS = {
+    "chai", "coffee", "maggi", "samosa", "cold drink", "bun maska", "sandwich",
+    "burger", "pasta", "momos", "kachori", "patties", "lassi", "juice", "water",
+}
+_DAIRY_ITEMS = {"milk", "dahi", "paneer", "butter"}
+
+
+def infer_category_and_unit_for_shop(shop_category: str, item_name: str) -> Tuple[str, str]:
+    """Infer sensible default product category and base unit from shop type and item name."""
+    item_l = item_name.strip().lower()
+    cat_l = (shop_category or "").strip().lower()
+
+    for canonical, syns in COMMON_PRODUCT_SYNONYMS.items():
+        if item_l == canonical or item_l in syns:
+            if canonical in _VEG_ITEMS:
+                return "Vegetables", "kg"
+            if canonical in _CAFE_ITEMS:
+                return ("Snacks" if canonical in {"maggi", "samosa", "bun maska", "sandwich", "burger", "pasta", "momos", "kachori", "patties"} else "Beverages"), "piece"
+            if canonical in _DAIRY_ITEMS:
+                return "Dairy", ("litre" if canonical == "milk" else "kg")
+
+    if any(k in cat_l for k in ("sabzi", "vegetable", "fruit")):
+        return "Vegetables", "kg"
+    if any(k in cat_l for k in ("cafe", "tea", "snack", "bakery", "restaurant")):
+        return "Cafe & Snacks", "piece"
+    if any(k in cat_l for k in ("dairy", "milk")):
+        return "Dairy", "litre"
+    if any(k in cat_l for k in ("medical", "chemist", "pharma")):
+        return "Medicines", "packet"
+    if any(k in cat_l for k in ("kirana", "grocery", "provision", "general")):
+        return "Grocery", "kg"
+    return (shop_category.strip() or "General"), "piece"
 
 
 def compute_product_status(product: Product) -> Tuple[bool, str]:
@@ -94,6 +181,8 @@ def convert_to_product_unit_milli(quantity: float, from_unit: Optional[str], pro
 
 
 def find_product_by_name_or_alias(db: Session, shop_id: str, query_name: str) -> Optional[Product]:
+    import re
+
     q = query_name.strip().lower()
     if not q:
         return None
@@ -104,20 +193,38 @@ def find_product_by_name_or_alias(db: Session, shop_id: str, query_name: str) ->
         if p.name.strip().lower() == q:
             return p
 
-    # 2. Alias match or substring match
+    # Expand synonyms for the query term
     expanded_terms = {q}
+    query_canonical: Optional[str] = None
     for canonical, syns in COMMON_PRODUCT_SYNONYMS.items():
         if q == canonical or q in syns:
-            expanded_terms.update(syns)
+            query_canonical = canonical
+            expanded_terms.update(s.lower() for s in syns)
             expanded_terms.add(canonical)
+            break
 
+    # 2. Exact match against product name or explicit aliases
     for p in products:
-        p_name_lower = p.name.lower()
-        p_aliases = [a.strip().lower() for a in (p.aliases or "").split(",") if a.strip()]
+        p_name_lower = p.name.strip().lower()
+        p_aliases = {a.strip().lower() for a in (p.aliases or "").split(",") if a.strip()}
         for term in expanded_terms:
-            if term == p_name_lower or term in p_aliases or term in p_name_lower.split():
+            if term == p_name_lower or term in p_aliases:
                 return p
-            if len(term) >= 3 and (term in p_name_lower or p_name_lower in term):
+
+    # 3. Whole-word boundary match (never match substrings inside unrelated words like 'matar' in 'tamatar')
+    for p in products:
+        p_name_lower = p.name.strip().lower()
+        p_words = set(re.findall(r"[a-zA-Z]+|[\u0900-\u097f]+", p_name_lower))
+        # Avoid merging two distinct canonical products (e.g., 'mirch' vs 'shimla mirch')
+        prod_canonical: Optional[str] = None
+        for canonical, syns in COMMON_PRODUCT_SYNONYMS.items():
+            if p_name_lower == canonical or p_name_lower in syns:
+                prod_canonical = canonical
+                break
+        if query_canonical and prod_canonical and query_canonical != prod_canonical:
+            continue
+        for term in expanded_terms:
+            if term in p_words:
                 return p
 
     return None

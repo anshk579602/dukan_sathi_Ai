@@ -66,12 +66,14 @@ def get_excel_storage_status(
     current_shop: Shop = Depends(get_current_shop),
     db: Session = Depends(get_db),
 ):
+    from pathlib import Path
     file_path, synced_at = sync_shop_to_excel_file(db, current_shop)
-    exists = EXCEL_FILE_PATH.exists()
-    size_kb = round(EXCEL_FILE_PATH.stat().st_size / 1024, 1) if exists else 0.0
+    target = Path(file_path)
+    exists = target.exists()
+    size_kb = round(target.stat().st_size / 1024, 1) if exists else 0.0
     return {
         "auto_sync_enabled": True,
-        "file_name": EXCEL_FILE_PATH.name,
+        "file_name": target.name,
         "file_path": file_path,
         "exists": exists,
         "size_kb": size_kb,
@@ -99,6 +101,7 @@ def get_live_excel_preview(
 @router.patch("/reports/excel-update-row", response_model=Dict[str, Any])
 def update_excel_sheet_row_inline(
     payload: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
     current_shop: Shop = Depends(get_current_shop),
     db: Session = Depends(get_db),
 ):
@@ -111,11 +114,13 @@ def update_excel_sheet_row_inline(
     if not short_id:
         raise HTTPException(status_code=400, detail="Row ID is required.")
 
+    wa_outcome = None
     if sheet == "Customers_Khata":
         customers = db.query(Customer).filter(Customer.shop_id == current_shop.id, Customer.is_active == True).all()
         target = next((c for c in customers if c.id.startswith(short_id)), None)
         if not target:
             raise HTTPException(status_code=404, detail="Customer row not found.")
+        prev_balance_paise = target.current_balance_paise
         if "name" in payload and str(payload["name"]).strip():
             target.name = str(payload["name"]).strip()
         if "phone" in payload:
@@ -125,6 +130,22 @@ def update_excel_sheet_row_inline(
         if "notes" in payload:
             target.notes = str(payload["notes"]).strip() or None
         db.commit()
+        db.refresh(target)
+
+        if "balance" in payload and payload["balance"] is not None and target.current_balance_paise != prev_balance_paise:
+            from app.services.whatsapp_receipt_service import trigger_khata_whatsapp_receipt
+            wa_outcome = trigger_khata_whatsapp_receipt(
+                db=db,
+                shop=current_shop,
+                customer=target,
+                entry_type="balance_update",
+                amount=float(payload["balance"]),
+                description="Khata balance updated",
+                receipt_id=target.id,
+                language=current_user.preferred_language or "hinglish",
+                open_desktop_whatsapp=True,
+                commit=True,
+            )
 
     elif sheet == "Inventory_Stock":
         products = db.query(Product).filter(Product.shop_id == current_shop.id, Product.is_active == True).all()
@@ -137,17 +158,20 @@ def update_excel_sheet_row_inline(
             target_p.current_stock_milli = qty_to_milli(float(payload["stock"]))
             if target_p.current_stock_milli > target_p.min_stock_milli:
                 target_p.manual_low_stock_flag = False
+        if "purchase_price" in payload and payload["purchase_price"] is not None:
+            target_p.purchase_price_paise = rupees_to_paise(float(payload["purchase_price"]))
         if "selling_price" in payload and payload["selling_price"] is not None:
             target_p.selling_price_paise = rupees_to_paise(float(payload["selling_price"]))
         db.commit()
     else:
-        raise HTTPException(status_code=400, detail=f"Inline editing is supported for Customers_Khata and Inventory_Stock.")
+        raise HTTPException(status_code=400, detail="Inline editing is supported for Customers_Khata and Inventory_Stock.")
 
     file_path, synced_at = sync_shop_to_excel_file(db, current_shop)
     return {
         "message": f"Excel row updated & saved in-place to {file_path}",
         "file_path": file_path,
         "synced_at": synced_at.isoformat(),
+        "whatsapp_receipt": wa_outcome.model_dump() if wa_outcome else None,
     }
 
 
@@ -215,7 +239,9 @@ def generate_and_download_receipt_pdf(
     current_balance = float(payload.get("current_balance", amount) or 0)
     description = str(payload.get("description", "Digital Khata Statement")).strip()
     receipt_id = str(payload.get("receipt_id", "DS-REC-001")).strip()
+    receipt_filename_req = str(payload.get("receipt_filename", "")).strip() or None
     open_whatsapp = bool(payload.get("open_whatsapp", False))
+    copy_to_clipboard = bool(payload.get("copy_to_clipboard", False))
     caption = str(payload.get("caption", "")).strip() or (
         f"Namaste {customer_name} ji, {current_shop.name} se aapki official PDF receipt document bhej rahe hain. "
         f"Baki Udhaar Balance: ₹{current_balance:g}."
@@ -234,19 +260,45 @@ def generate_and_download_receipt_pdf(
         current_balance=current_balance,
         description=description,
         receipt_id=receipt_id,
+        filename_override=receipt_filename_req,
     )
+    if not pdf_bytes or not pdf_bytes.startswith(b"%PDF-"):
+        raise HTTPException(status_code=500, detail="Failed to generate valid PDF receipt bytes.")
 
+    attach_method = "pdf_downloaded"
+    clipboard_copied = False
+    whatsapp_url = ""
     if open_whatsapp:
-        copy_pdf_document_to_windows_clipboard_and_open_whatsapp(pdf_path, customer_phone, caption)
+        from app.config import settings
+        from app.services.tts_and_pdf_service import prepare_and_attach_pdf_to_whatsapp
+        attach_res = prepare_and_attach_pdf_to_whatsapp(
+            pdf_path=pdf_path,
+            phone=customer_phone,
+            caption=caption,
+            auto_paste=settings.WHATSAPP_AUTO_PASTE_PDF,
+        )
+        attach_method = str(attach_res.get("delivery_status") or attach_res.get("attachment_method") or attach_method)
+        clipboard_copied = bool(attach_res.get("clipboard_copied", False))
+        whatsapp_url = str(attach_res.get("whatsapp_url") or "")
+    elif copy_to_clipboard and pdf_path:
+        from app.services.tts_and_pdf_service import copy_file_to_windows_clipboard_hdrop
+        clipboard_copied = copy_file_to_windows_clipboard_hdrop(pdf_path)
+        if clipboard_copied:
+            attach_method = "attached_to_clipboard"
 
-    safe_cust = "".join(c if c.isalnum() else "_" for c in customer_name).strip("_") or "Customer"
+    download_name = pdf_path.name if pdf_path else f"DukaanSathi_Receipt_{customer_name}.pdf"
+    headers = {
+        "Content-Disposition": f'attachment; filename="{download_name}"',
+        "X-Saved-PDF-Path": str(pdf_path),
+        "X-PDF-Attachment-Method": attach_method,
+        "X-PDF-Clipboard-Copied": "true" if clipboard_copied else "false",
+    }
+    if whatsapp_url:
+        headers["X-WhatsApp-Url"] = whatsapp_url
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="DukaanSathi_Receipt_{safe_cust}.pdf"',
-            "X-Saved-PDF-Path": str(pdf_path),
-        },
+        headers=headers,
     )
 
 

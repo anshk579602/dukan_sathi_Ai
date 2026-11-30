@@ -97,7 +97,23 @@ def create_customer(
         sync_shop_to_excel_file(db, current_shop)
     except Exception:
         pass
-    return _to_customer_response(customer)
+
+    resp = _to_customer_response(customer)
+    if opening_paise > 0:
+        from app.services.whatsapp_receipt_service import trigger_khata_whatsapp_receipt
+        resp.whatsapp_receipt = trigger_khata_whatsapp_receipt(
+            db=db,
+            shop=current_shop,
+            customer=customer,
+            entry_type="credit_sale",
+            amount=paise_to_rupees(opening_paise),
+            description="Opening udhaar balance",
+            receipt_id=customer.id,
+            language=current_user.preferred_language or "hinglish",
+            open_desktop_whatsapp=True,
+            commit=True,
+        )
+    return resp
 
 
 @router.get("", response_model=List[CustomerResponse])

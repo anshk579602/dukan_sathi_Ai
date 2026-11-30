@@ -1,5 +1,6 @@
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+import secrets
+from typing import List, Optional
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
@@ -222,12 +223,14 @@ def register_user(req: RegisterRequest, request: Request, db: Session = Depends(
     db.add(user)
     db.flush()
 
+    # Strict Data Isolation: newly registered accounts ALWAYS start completely fresh & empty.
+    # Demo data is ONLY permitted inside the dedicated Demo Account (/auth/demo).
     shop = Shop(
         name=req.shop_name.strip(),
         category=req.shop_category.strip(),
         owner_user_id=user.id,
         phone=clean_phone,
-        is_demo=req.seed_demo_data,
+        is_demo=False,
     )
     db.add(shop)
     db.flush()
@@ -242,8 +245,72 @@ def register_user(req: RegisterRequest, request: Request, db: Session = Depends(
     db.refresh(user)
     db.refresh(shop)
 
-    if req.seed_demo_data:
-        seed_hackathon_demo_data(db, shop, user.id)
+    try:
+        from app.services.excel_service import sync_shop_to_excel_file
+        sync_shop_to_excel_file(db, shop)
+    except Exception:
+        pass
+
+    token = create_access_token(user_id=user.id, shop_id=shop.id)
+    return AuthTokenResponse(
+        access_token=token,
+        user=_build_user_response(db, user, active_shop_id=shop.id),
+    )
+
+
+@router.post("/auth/demo", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+def launch_demo_account(
+    request: Request,
+    payload: Optional[dict] = None,
+    db: Session = Depends(get_db),
+):
+    """
+    Dedicated Demo Account launcher.
+    Creates an isolated demo user & shop (is_demo=True) with sample demo data.
+    Real user registrations (/auth/register) never use this path and always start empty.
+    """
+    check_rate_limit(request, bucket="auth", max_requests=30, window_sec=60)
+    mode = str((payload or {}).get("mode", "kirana")).strip().lower()
+    if mode not in ("kirana", "sabzi", "cafe"):
+        mode = "kirana"
+
+    # Generate unique 10-digit demo mobile number
+    demo_phone = ""
+    for _ in range(10):
+        candidate = f"98{secrets.randbelow(90000000) + 10000000}"
+        if not db.query(User).filter(User.phone == candidate).first():
+            demo_phone = candidate
+            break
+    if not demo_phone:
+        demo_phone = f"99{secrets.randbelow(90000000) + 10000000}"
+
+    user = User(
+        full_name="Rajesh Kumar (Demo Shopkeeper)",
+        phone=demo_phone,
+        email=None,
+        password_hash=hash_password("DemoPassword123"),
+        preferred_language="hinglish",
+    )
+    db.add(user)
+    db.flush()
+
+    shop = Shop(
+        name="Laxmi Kirana & General Store",
+        category="Kirana Store",
+        owner_user_id=user.id,
+        phone=demo_phone,
+        is_demo=True,
+    )
+    db.add(shop)
+    db.flush()
+
+    db.add(ShopMember(shop_id=shop.id, user_id=user.id, role="owner"))
+    db.commit()
+    db.refresh(user)
+    db.refresh(shop)
+
+    _seed_store_mode_dataset(db, shop, user.id, mode)
+    db.refresh(shop)
 
     token = create_access_token(user_id=user.id, shop_id=shop.id)
     return AuthTokenResponse(
@@ -291,9 +358,10 @@ def logout_user(
 @router.get("/auth/me", response_model=UserResponse)
 def get_me(
     current_user: User = Depends(get_current_user),
+    x_shop_id: Optional[str] = Header(default=None, alias="X-Shop-Id"),
     db: Session = Depends(get_db),
 ):
-    return _build_user_response(db, current_user)
+    return _build_user_response(db, current_user, active_shop_id=x_shop_id)
 
 
 @router.post("/shops", response_model=ShopResponse, status_code=status.HTTP_201_CREATED)
@@ -374,6 +442,11 @@ def trigger_demo_seed(
     current_shop: Shop = Depends(get_current_shop),
     db: Session = Depends(get_db),
 ):
+    if not current_shop.is_demo:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo dataset seeding is only allowed inside the dedicated Demo Account.",
+        )
     seed_hackathon_demo_data(db, current_shop, current_user.id)
     try:
         from app.services.excel_service import sync_shop_to_excel_file
@@ -539,6 +612,11 @@ def switch_store_demo_mode(
     current_shop: Shop = Depends(get_current_shop),
     db: Session = Depends(get_db),
 ):
+    if not current_shop.is_demo:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo store mode switching is only allowed inside the dedicated Demo Account.",
+        )
     mode = str(payload.get("mode", "kirana")).strip().lower()
     if mode not in ("kirana", "sabzi", "cafe"):
         mode = "kirana"

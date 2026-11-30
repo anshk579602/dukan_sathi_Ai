@@ -267,3 +267,19 @@ class NotificationLog(Base):
     channel: Mapped[str] = mapped_column(String(30), default="whatsapp_draft", nullable=False)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class VoiceSession(Base):
+    """Per-(shop, user) conversational state for multi-turn voice workflows."""
+    __tablename__ = "voice_sessions"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "user_id", name="uq_voice_session_shop_user"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=gen_uuid)
+    shop_id: Mapped[str] = mapped_column(String(36), ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    pending_flow: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)  # awaiting_stock_rates | awaiting_customer_phone | awaiting_missing_amount
+    pending_context_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    detected_language: Mapped[str] = mapped_column(String(30), default="hinglish", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)

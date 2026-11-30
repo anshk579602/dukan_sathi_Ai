@@ -343,18 +343,25 @@ def sync_shop_to_excel_file(db: Session, shop: Shop) -> Tuple[str, datetime]:
     So the user NEVER has to download the Excel file again after any change!
     """
     now = datetime.now()
+    written_path: Path = EXCEL_FILE_PATH
     try:
         wb = build_shop_excel_workbook(db, shop)
         stream = io.BytesIO()
         wb.save(stream)
         excel_bytes = stream.getvalue()
 
+        succeeded: List[Path] = []
         for target in _get_all_target_excel_paths():
-            _save_with_excel_hot_reload(excel_bytes, target)
+            if _save_with_excel_hot_reload(excel_bytes, target):
+                succeeded.append(target)
+        if EXCEL_FILE_PATH in succeeded:
+            written_path = EXCEL_FILE_PATH
+        elif succeeded:
+            written_path = succeeded[0]
     except Exception:
         pass
 
-    return str(EXCEL_FILE_PATH), now
+    return str(written_path), now
 
 
 def _find_excel_executable() -> str | None:

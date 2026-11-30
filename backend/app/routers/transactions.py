@@ -32,7 +32,22 @@ def create_new_transaction(
     db: Session = Depends(get_db),
 ):
     tx = create_transaction(db, current_shop, current_user.id, req)
-    return to_transaction_response(tx)
+    resp = to_transaction_response(tx)
+    if tx.transaction_type in ("credit_sale", "repayment") and tx.customer is not None:
+        from app.services.whatsapp_receipt_service import trigger_khata_whatsapp_receipt
+        resp.whatsapp_receipt = trigger_khata_whatsapp_receipt(
+            db=db,
+            shop=current_shop,
+            customer=tx.customer,
+            entry_type=tx.transaction_type,
+            amount=resp.amount,
+            description=tx.description or "",
+            receipt_id=tx.id,
+            language=current_user.preferred_language or "hinglish",
+            open_desktop_whatsapp=True,
+            commit=True,
+        )
+    return resp
 
 
 @router.get("/transactions", response_model=List[TransactionResponse])

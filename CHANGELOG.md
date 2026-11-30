@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.1.0] - 2026-11-30
+
+### Added
+- **Exact Number & Phone Digit Parser** (`backend/app/services/number_parser.py`, `frontend/src/utils/numberParser.ts`): Preserves exact non-round rupee figures and decimals (`250`, `145.5`, `"dhaai sau"`, `"sawa sau"`) and supports chunked 10-digit Indian mobile capture across multi-turn prompts (`awaiting_customer_phone`).
+- **Multi-Item Bulk Inventory & Dual Rates** (`backend/app/services/ai_voice_service.py`, `inventory_service.py`): Supports bulk stock additions with inline or follow-up `purchase_price` and `selling_price` capture (`awaiting_stock_rates`).
+- **Dedicated WhatsApp Receipt Workflow & Auto-Attachment** (`backend/app/services/whatsapp_receipt_service.py`, `tts_and_pdf_service.py`, `frontend/src/services/api.ts`): Automatic PDF generation, fast Win32 `CF_HDROP` clipboard placement with PowerShell `-STA` fallback, browser download, and Web Share API attachment support.
+- **Shop-Aware Dynamic Voice Guide & Intro Splash** (`frontend/src/components/ui/IntroSplash.tsx`, `DynamicVoiceGuide.tsx`, `utils/shopVoiceSuggestions.ts`).
+- **Upgrade Regression Suite** (`backend/tests/test_upgrades.py` & expanded `frontend/src/test/App.test.tsx`).
+
+### Fixed
+- **Strict Balance Deduction vs Udhaar Addition Direction**: Ensured deduction phrases (`ghata`, `ghata do`, `ghatao`, `kam`, `kam kardo`, `kaat do`, `minus`, `deduct`, `wapas`, `jama`, Devanagari & STT variations) strictly resolve to `repayment` and decrease balances, including LLM grounding guards (`_ground_llm_actions`), decimal clause preservation, and `awaiting_missing_customer` follow-ups.
+- **Restored Automatic WhatsApp PDF Receipt Attachment**: Fixed clipboard timeout/focus loss on Windows and frontend fallback requests (`copy_to_clipboard`) when triggering khata updates with a valid 10-digit customer phone.
+- **Launcher Hot-Reload & Version Check**: Added `--reload --reload-dir app` in `start-all.ps1` / `run-app.mjs` and `/health` `nlp_version` verification.
+
+---
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

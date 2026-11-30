@@ -106,9 +106,11 @@ Indian micro-retailers face critical operational bottlenecks with traditional po
 
 ## 8. Detailed Feature Explanations
 
-### 8.1 Multi-Clause Voice Parser (`ai_voice_service.py`)
-- Splits compound Hindi/Hinglish utterances on natural conjunctions (*"aur"*, *"and"*, *"phir"*, commas) while preserving item lists (*"chini aur dal"*).
-- Performs Devanagari-to-Latin phonetic normalization and fuzzy matching (`SequenceMatcher`) against the active shop's customers and product aliases.
+### 8.1 Multi-Clause Voice Parser & Exact Number Engine (`ai_voice_service.py` & `number_parser.py`)
+- Splits compound Hindi/Hinglish utterances on natural conjunctions (*"aur"*, *"and"*, *"phir"*, commas) while preserving item lists (*"chini aur dal"*) and decimals (`75.5`).
+- Preserves exact currency and quantity figures across spoken Hindi/Devanagari/Hinglish numerals (`250`, `230`, `145.5`, `"dhaai sau"`, `"sawa sau"`) via `number_parser.py`, including chunked 10-digit Indian mobile capture (`awaiting_customer_phone`) and missing-customer follow-ups (`awaiting_missing_customer`).
+- Enforces strict balance direction: deduction/repayment phrasing (*"ghata"*, *"ghata do"*, *"ghatao"*, *"kam"*, *"kam kardo"*, *"kaat do"*, *"minus"*, *"deduct"*, *"wapas"*, *"jama"*) always resolves strictly to `repayment`, reducing pending Udhaar rather than adding.
+- Performs Devanagari-to-Latin phonetic normalization and fuzzy matching (`SequenceMatcher`) against the active shop's customers and product aliases, plus multi-item bulk stock & dual-rate (`purchase_price` / `selling_price`) capture.
 - Supports both **Direct Execution Mode** (`POST /voice/direct`) for instant hands-free operation and **Editable Preview Mode** (`POST /voice/parse` -> `POST /voice/execute`) with idempotency keys.
 
 ### 8.2 Financial & Inventory Precision (`transaction_service.py` & `inventory_service.py`)
@@ -123,9 +125,9 @@ Indian micro-retailers face critical operational bottlenecks with traditional po
 - Updates the same file in-place in `~/Downloads/dukaansathi_store_data.xlsx` and the project root without creating duplicate files.
 - Supports two-way inline row updates from the `/excel` web spreadsheet viewer via `PATCH /reports/excel-update-row`.
 
-### 8.4 Official PDF Receipt & WhatsApp Clipboard Workflow (`tts_and_pdf_service.py`)
+### 8.4 Official PDF Receipt & Automatic WhatsApp Clipboard Bridge (`whatsapp_receipt_service.py` & `tts_and_pdf_service.py`)
 - Generates a valid PDF 1.4 document (`DukaanSathi_Receipt_<Customer>.pdf`) showing shop details, receipt ID, transaction breakdown, historical credit/repaid totals, and net outstanding Udhaar balance.
-- Copies the physical PDF file onto the Windows Clipboard (`Set-Clipboard -Path`) and launches `https://api.whatsapp.com/send?phone=91...` so the shopkeeper only presses `Ctrl + V` to send the PDF document.
+- Synchronously copies the physical PDF file onto the Windows Clipboard (`CF_HDROP` via Win32 `ctypes` with PowerShell `-STA` fallback), triggers automatic browser download + Web Share API attachment support, and opens WhatsApp chat ready to attach (`Ctrl + V`).
 
 ---
 
@@ -255,58 +257,66 @@ shopkeeper_helper/
 │   │   │   ├── transactions.py        # Cash/credit sales, repayments, reversals & expenses
 │   │   │   └── voice.py               # Voice transcribe, parse, execute, direct & TTS MP3
 │   │   └── services/
-│   │       ├── ai_voice_service.py    # Multi-clause Hindi/Hinglish/Devanagari NLP parser
-│   │       ├── excel_service.py       # 6-sheet Excel builder, inline editor & EXCEL.EXE launcher
-│   │       ├── inventory_service.py   # Unit family conversion & stock movement service
-│   │       ├── reporting_service.py   # Cash vs. credit financial reporting engine
-│   │       ├── transaction_service.py # Paise-exact ledger accounting & reversal service
-│   │       └── tts_and_pdf_service.py # ElevenLabs/Neural TTS & PDF receipt generator
+│   │       ├── ai_voice_service.py        # Multi-clause Hindi/Hinglish/Devanagari NLP parser & multi-turn flows
+│   │       ├── excel_service.py           # 6-sheet Excel builder, inline editor & EXCEL.EXE launcher
+│   │       ├── inventory_service.py       # Unit family conversion, dual-rate & stock movement service
+│   │       ├── number_parser.py           # Exact Hindi/Devanagari/Hinglish number & 10-digit mobile parser
+│   │       ├── reporting_service.py       # Cash vs. credit financial reporting engine
+│   │       ├── transaction_service.py     # Paise-exact ledger accounting & reversal service
+│   │       ├── tts_and_pdf_service.py     # ElevenLabs/Neural TTS, PDF receipt builder & Win32 CF_HDROP bridge
+│   │       └── whatsapp_receipt_service.py# Automatic khata receipt workflow & attachment metadata builder
 │   └── tests/
-│       └── test_api.py                # End-to-end Pytest suite for auth, khata, stock & voice
+│       ├── test_api.py                    # End-to-end Pytest suite for auth, khata, stock & voice
+│       └── test_upgrades.py               # Regression suite for exact numbers, deductions & WhatsApp PDF
 └── frontend/
-    ├── index.html                     # HTML entry point
-    ├── package.json                   # Frontend dependencies and scripts
-    ├── postcss.config.js              # PostCSS configuration
-    ├── tailwind.config.js             # Custom retail theme palette (Forest Green & Amber Gold)
-    ├── tsconfig.json                  # TypeScript compiler configuration
-    ├── vite.config.ts                 # Vite bundler & Vitest test runner configuration
+    ├── index.html                         # HTML entry point
+    ├── package.json                       # Frontend dependencies and scripts
+    ├── postcss.config.js                  # PostCSS configuration
+    ├── tailwind.config.js                 # Custom retail theme palette (Forest Green & Amber Gold)
+    ├── tsconfig.json                      # TypeScript compiler configuration
+    ├── vite.config.ts                     # Vite bundler & Vitest test runner configuration
     ├── public/
-    │   ├── dukaansathi_logo.jpg       # Static brand icon
-    │   └── logo.svg                   # Animated SVG brand logo with sonic waves
+    │   ├── dukaansathi_logo.jpg           # Static brand icon
+    │   └── logo.svg                       # Animated SVG brand logo with sonic waves
     └── src/
-        ├── App.tsx                    # Route definitions and ProtectedShell wrapper
-        ├── index.css                  # Tailwind directives & custom scrollbars
-        ├── main.tsx                   # React DOM root mounting
+        ├── App.tsx                        # Route definitions and ProtectedShell wrapper
+        ├── index.css                      # Tailwind directives & custom scrollbars
+        ├── main.tsx                       # React DOM root mounting
         ├── components/
         │   ├── excel/
-        │   │   └── LiveExcelViewer.tsx        # Interactive multi-sheet web spreadsheet editor
+        │   │   └── LiveExcelViewer.tsx    # Interactive multi-sheet web spreadsheet editor
         │   ├── layout/
-        │   │   └── AppLayout.tsx              # Sidebar, store switcher, daily strip & floating mic
+        │   │   └── AppLayout.tsx          # Sidebar, store switcher, daily strip & floating mic
         │   ├── ui/
-        │   │   └── CommonUI.tsx               # BrandLogo, MetricCard, Modal, ConfirmDialog, Badges
+        │   │   ├── CommonUI.tsx           # BrandLogo, MetricCard, Modal, ConfirmDialog, Badges
+        │   │   └── IntroSplash.tsx        # Animated splash screen intro on launch
         │   └── voice/
-        │       └── VoiceAssistantPanel.tsx    # 9-state Voice Copilot & ElevenLabs audio player
+        │       ├── DynamicVoiceGuide.tsx  # Shop-aware voice command examples panel
+        │       └── VoiceAssistantPanel.tsx# 9-state Voice Copilot & ElevenLabs audio player
         ├── context/
-        │   ├── AuthContext.tsx                # User session, active shop & demo mode provider
-        │   └── ToastContext.tsx               # Non-blocking toast notification provider
+        │   ├── AuthContext.tsx            # User session, active shop & demo mode provider
+        │   └── ToastContext.tsx           # Non-blocking toast notification & top alert provider
         ├── pages/
-        │   ├── AuthPage.tsx                   # Login, registration & 1-Click Live Demo entry
-        │   ├── CustomersPage.tsx              # Customer Khata directory & WhatsApp PDF modal
-        │   ├── DashboardPage.tsx              # Store overview dashboard
-        │   ├── ExcelManagerPage.tsx           # Dedicated Live Excel Sheet Studio (/excel)
-        │   ├── ExpensesPage.tsx               # Shop expenses tracker (/expenses)
-        │   ├── InventoryPage.tsx              # Inventory manager with 1-tap restock (/inventory)
-        │   ├── ReportsAndSettingsPages.tsx    # Business analytics & store configuration (/settings)
-        │   ├── TransactionsPage.tsx           # Full transaction log with reversals
-        │   ├── UdhaarLedgerPage.tsx           # Udhaar & Wasooli ledger (/ledger)
-        │   └── VoiceAssistantPage.tsx         # Primary Voice Copilot home screen (/)
+        │   ├── AuthPage.tsx               # Login, registration & 1-Click Live Demo entry
+        │   ├── CustomersPage.tsx          # Customer Khata directory & WhatsApp PDF modal
+        │   ├── DashboardPage.tsx          # Store overview dashboard
+        │   ├── ExcelManagerPage.tsx       # Dedicated Live Excel Sheet Studio (/excel)
+        │   ├── ExpensesPage.tsx           # Shop expenses tracker (/expenses)
+        │   ├── InventoryPage.tsx          # Inventory manager with 1-tap restock (/inventory)
+        │   ├── ReportsAndSettingsPages.tsx# Business analytics & store configuration (/settings)
+        │   ├── TransactionsPage.tsx       # Full transaction log with reversals
+        │   ├── UdhaarLedgerPage.tsx       # Udhaar & Wasooli ledger (/ledger)
+        │   └── VoiceAssistantPage.tsx     # Primary Voice Copilot home screen (/)
         ├── services/
-        │   └── api.ts                         # Typed Axios client with auth & shop interceptors
+        │   └── api.ts                     # Typed Axios client, auth interceptors & WhatsApp receipt helper
         ├── test/
-        │   ├── App.test.tsx                   # Vitest component and multi-action workflow tests
-        │   └── setup.ts                       # Testing Library & JSDOM setup
-        └── types/
-            └── index.ts                       # TypeScript domain models & Voice UI state types
+        │   ├── App.test.tsx               # Vitest component, exact numbers & WhatsApp flow tests
+        │   └── setup.ts                   # Testing Library & JSDOM setup
+        ├── types/
+        │   └── index.ts                   # TypeScript domain models & Voice UI state types
+        └── utils/
+            ├── numberParser.ts            # Exact client number formatting & live phone digit extractor
+            └── shopVoiceSuggestions.ts    # Context-aware shop voice chips & guide builder
 ```
 
 ---
@@ -408,7 +418,10 @@ npm run vite
 ### Running Automated Tests & Production Build
 
 ```bash
-# 1. Run Backend Pytest Suite
+# 1. Run Backend Unit & Upgrade Regression Suite
+.\backend\.venv\Scripts\python.exe -m unittest backend/tests/test_upgrades.py -v
+
+# Or full Pytest suite (when pytest is installed)
 .\backend\.venv\Scripts\python.exe -m pytest backend/tests -v
 
 # 2. Run Frontend Vitest Suite
@@ -603,5 +616,5 @@ This project is licensed under the **MIT License** — see the [`LICENSE`](LICEN
 ## 26. Contact and Author Information
 
 - **Author:** Ansh Kumar ,Harsh Pal, Dipika Mourya
-- **GitHub:** [@anshk579602](https://github.com/anshk5796020, [@harshpal8447-star](https://github.com/harshpal8447-star), [dipikamourya9721-ctrl](https://github.com/dipikamourya9721-ctrl)
+- **GitHub:** [@anshk579602](https://github.com/anshk579602), [@harshpal8447-star](https://github.com/harshpal8447-star), [dipikamourya9721-ctrl](https://github.com/dipikamourya9721-ctrl)
 - **Repository:** [https://github.com/anshk579602/dukan_sathi_Ai](https://github.com/anshk579602/dukan_sathi_Ai)

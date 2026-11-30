@@ -20,6 +20,8 @@ from app.services.ai_voice_service import (
     parse_voice_command,
     validate_and_clarify_actions,
     execute_voice_actions,
+    handle_direct_voice_turn,
+    clear_voice_session,
 )
 from app.services.tts_and_pdf_service import (
     synthesize_clear_voice_mp3,
@@ -229,72 +231,25 @@ def direct_speak_and_execute(
     db: Session = Depends(get_db),
 ):
     """
-    One-step direct voice execution for shopkeepers:
-    Parses the spoken command, auto-resolves/creates customers & products,
-    executes valid actions immediately, updates the live Excel file in-place,
-    and returns a natural Hindi/Hinglish spoken confirmation message for Text-to-Speech.
+    Conversational direct voice execution for shopkeepers:
+    Supports single-turn and multi-turn mic workflows (bulk stock + rate follow-up,
+    customer creation + khata entry + 10-digit mobile capture, missing-amount follow-up),
+    auto-triggers WhatsApp receipt / missing-phone alert, syncs Excel, and responds in
+    the vendor's own language (Hindi, Hinglish, or English).
     """
     check_rate_limit(request, bucket="voice", max_requests=60, window_sec=60)
-    parsed = parse_voice_command(db, current_shop, current_user.id, req.transcript)
+    return handle_direct_voice_turn(db, current_shop, current_user.id, req.transcript)
 
-    # Check if any action has a missing amount where financial entry cannot proceed without an amount
-    executable_actions = []
-    missing_prompts = []
-    for act in parsed.actions:
-        if act.intent in ("credit_sale", "repayment", "cash_sale", "expense") and (act.amount is None or act.amount <= 0):
-            missing_prompts.append(act.clarification_question or "Kripya rupaye (amount) batayein.")
-        elif act.intent in ("credit_sale", "repayment") and not act.customer_name and not act.customer_id:
-            missing_prompts.append(act.clarification_question or "Kripya customer ka naam batayein.")
-        else:
-            executable_actions.append(act)
 
-    if not executable_actions and missing_prompts:
-        tts_text = " ".join(missing_prompts)
-        return {
-            "status": "needs_clarification",
-            "parsed": parsed.model_dump(),
-            "executed": None,
-            "tts_message": tts_text,
-        }
-
-    import uuid
-    exec_res = execute_voice_actions(
-        db=db,
-        shop=current_shop,
-        user_id=current_user.id,
-        req=VoiceExecuteRequest(
-            voice_command_id=parsed.voice_command_id,
-            idempotency_key=f"direct-{parsed.voice_command_id}-{uuid.uuid4().hex[:8]}",
-            actions=executable_actions,
-        ),
-    )
-
-    # Build a natural Hindi/Hinglish voice response for Text-to-Speech
-    spoken_parts = []
-    for r in exec_res.results:
-        if r.query_answer:
-            spoken_parts.append(r.query_answer)
-        elif r.draft_message:
-            spoken_parts.append(f"Reminder message taiyaar hai: {r.draft_message}")
-        elif r.intent == "credit_sale":
-            spoken_parts.append(f"{r.title.replace('Udhaar Added:', '').strip()} ke khaate mein udhaar likh diya gaya.")
-        elif r.intent == "repayment":
-            spoken_parts.append(f"{r.title.replace('Repayment Received:', '').strip()} jama ho gaya.")
-        elif r.intent == "low_stock_alert":
-            spoken_parts.append(f"{r.title.replace('Low-Stock Flagged:', '').strip()} ko low stock mark kar diya gaya.")
-        elif r.intent == "stock_update":
-            spoken_parts.append(f"{r.detail}")
-        else:
-            spoken_parts.append(r.title)
-
-    tts_message = " ".join(spoken_parts) if spoken_parts else "Hisaab aur Excel file update ho gaya hai."
-
-    return {
-        "status": "executed",
-        "parsed": parsed.model_dump(),
-        "executed": exec_res.model_dump(),
-        "tts_message": tts_message,
-    }
+@router.post("/session/reset", response_model=Dict[str, Any])
+def reset_voice_session_endpoint(
+    current_user: User = Depends(get_current_user),
+    current_shop: Shop = Depends(get_current_shop),
+    db: Session = Depends(get_db),
+):
+    """Clear any pending multi-turn voice follow-up state for the current user and shop."""
+    clear_voice_session(db, current_shop.id, current_user.id)
+    return {"cleared": True}
 
 
 @router.get("/history", response_model=List[Dict[str, Any]])

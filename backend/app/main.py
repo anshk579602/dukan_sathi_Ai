@@ -33,6 +33,14 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=[
+        "Content-Disposition",
+        "X-Saved-PDF-Path",
+        "X-PDF-Attachment-Method",
+        "X-PDF-Clipboard-Copied",
+        "X-WhatsApp-Url",
+        "X-TTS-Engine",
+    ],
 )
 
 
@@ -51,6 +59,7 @@ def health_check():
         "service": settings.APP_NAME,
         "environment": settings.ENVIRONMENT,
         "tagline": "Bolkar hisaab, bina rukawat dukaan.",
+        "nlp_version": "2026-11-29-deduction-v2",
     }
 
 

@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Optional, List, Literal
+from typing import Optional, List, Literal, Dict, Any
 from pydantic import BaseModel, Field, field_validator
 
 SUPPORTED_UNITS = ("kg", "gram", "litre", "ml", "piece", "packet", "dozen")
@@ -117,6 +117,40 @@ class CustomerUpdateRequest(BaseModel):
     is_active: Optional[bool] = None
 
 
+class WhatsAppReceiptOutcome(BaseModel):
+    status: Literal["triggered", "missing_phone", "skipped"]
+    customer_id: Optional[str] = None
+    customer_name: str
+    customer_phone: Optional[str] = None
+    whatsapp_url: Optional[str] = None
+    receipt_pdf_path: Optional[str] = None
+    receipt_pdf_url: Optional[str] = None
+    receipt_filename: Optional[str] = None
+    pdf_generated: bool = False
+    pdf_size_bytes: int = 0
+    clipboard_copied: bool = False
+    pdf_attached: bool = False
+    delivery_status: Literal[
+        "whatsapp_cloud_api",
+        "attached_to_clipboard",
+        "pdf_downloaded",
+        "share_ready",
+        "missing_phone",
+        "pdf_error",
+    ] = "share_ready"
+    attachment_method: Optional[str] = None
+    message: Optional[str] = None
+    amount: float = 0.0
+    total_credit: float = 0.0
+    total_repaid: float = 0.0
+    current_balance: float = 0.0
+    description: Optional[str] = None
+    receipt_id: Optional[str] = None
+    language: str = "hinglish"
+    alert_title: Optional[str] = None
+    alert_message: Optional[str] = None
+
+
 class CustomerResponse(BaseModel):
     id: str
     shop_id: str
@@ -132,6 +166,7 @@ class CustomerResponse(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+    whatsapp_receipt: Optional[WhatsAppReceiptOutcome] = None
 
 
 # -------------------------
@@ -168,11 +203,24 @@ class ProductCreateRequest(BaseModel):
             "pcs": "piece",
             "piece": "piece",
             "pieces": "piece",
+            "cup": "piece",
+            "cups": "piece",
+            "plate": "piece",
+            "plates": "piece",
+            "glass": "piece",
+            "bottle": "piece",
+            "bottles": "piece",
+            "nag": "piece",
             "pkt": "packet",
             "pack": "packet",
             "packet": "packet",
+            "packets": "packet",
+            "bunch": "packet",
+            "gaddi": "packet",
+            "bundle": "packet",
             "dz": "dozen",
             "dozen": "dozen",
+            "darjan": "dozen",
         }
         if norm not in unit_map:
             raise ValueError(f"Unsupported unit '{v}'. Supported units: {', '.join(SUPPORTED_UNITS)}")
@@ -293,6 +341,7 @@ class TransactionResponse(BaseModel):
     customer_balance_after: Optional[float] = None
     items: List[TransactionItemResponse] = []
     created_at: datetime
+    whatsapp_receipt: Optional[WhatsAppReceiptOutcome] = None
 
 
 class ExpenseCreateRequest(BaseModel):
@@ -326,6 +375,8 @@ class VoiceItemEntity(BaseModel):
     product_id: Optional[str] = None
     quantity: Optional[float] = None
     unit: Optional[str] = None
+    purchase_price: Optional[float] = None
+    selling_price: Optional[float] = None
 
 
 class CandidateMatch(BaseModel):
@@ -342,6 +393,10 @@ class ParsedVoiceAction(BaseModel):
         "repayment",
         "low_stock_alert",
         "stock_update",
+        "bulk_stock_add",
+        "update_stock_rates",
+        "create_customer",
+        "update_customer_phone",
         "expense",
         "query_sales",
         "query_customer_udhaar",
@@ -356,6 +411,7 @@ class ParsedVoiceAction(BaseModel):
     ]
     customer_name: Optional[str] = None
     customer_id: Optional[str] = None
+    customer_phone: Optional[str] = None
     customer_candidates: List[CandidateMatch] = []
     amount: Optional[float] = None
     payment_mode: Literal["cash", "upi", "khata"] = "cash"
@@ -363,6 +419,7 @@ class ParsedVoiceAction(BaseModel):
     product_id: Optional[str] = None
     quantity: Optional[float] = None
     unit: Optional[str] = None
+    rate: Optional[float] = None
     stock_operation: Optional[Literal["set", "add", "subtract", "flag_low_stock"]] = None
     expense_title: Optional[str] = None
     expense_category: Optional[str] = None
@@ -376,6 +433,15 @@ class ParsedVoiceAction(BaseModel):
     summary_text: str = ""
     query_answer: Optional[str] = None
     draft_message: Optional[str] = None
+
+
+class VoiceConversationState(BaseModel):
+    is_expecting_reply: bool = False
+    pending_flow: Optional[Literal["awaiting_stock_rates", "awaiting_customer_phone", "awaiting_missing_amount", "awaiting_missing_customer"]] = None
+    listen_mode: Literal["normal", "phone_number", "bulk_rates"] = "normal"
+    detected_language: str = "hinglish"
+    prompt_text: Optional[str] = None
+    pending_context: Dict[str, Any] = {}
 
 
 class VoiceParseRequest(BaseModel):
@@ -403,6 +469,7 @@ class VoiceExecuteRequest(BaseModel):
     voice_command_id: Optional[str] = None
     idempotency_key: str = Field(..., min_length=4, max_length=100)
     actions: List[ParsedVoiceAction]
+    detected_language: Optional[str] = None
 
 
 class ExecutedActionResult(BaseModel):
@@ -415,6 +482,7 @@ class ExecutedActionResult(BaseModel):
     query_answer: Optional[str] = None
     draft_message: Optional[str] = None
     client_action: Optional[dict] = None
+    whatsapp_receipt: Optional[WhatsAppReceiptOutcome] = None
 
 
 class VoiceExecuteResponse(BaseModel):
@@ -423,3 +491,4 @@ class VoiceExecuteResponse(BaseModel):
     executed_count: int
     results: List[ExecutedActionResult]
     summary_message: str
+    whatsapp_receipts: List[WhatsAppReceiptOutcome] = []

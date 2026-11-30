@@ -25,11 +25,16 @@ class Settings(BaseSettings):
     ELEVENLABS_MODEL_ID: str = "eleven_multilingual_v2"
     NEURAL_TTS_VOICE: str = "hi-IN-SwaraNeural"
 
+    # Optional WhatsApp Cloud API (direct server-side PDF document delivery) & Windows desktop auto-attach
+    WHATSAPP_CLOUD_ACCESS_TOKEN: str = ""
+    WHATSAPP_PHONE_NUMBER_ID: str = ""
+    WHATSAPP_AUTO_PASTE_PDF: bool = True
+
     # Overpayment policy: false by default so repayment cannot exceed customer balance
     ALLOW_OVERPAYMENT: bool = False
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )

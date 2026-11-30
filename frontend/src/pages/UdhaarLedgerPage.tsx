@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, RotateCcw, Printer, Plus, Search, CheckCircle2, MessageSquare } from 'lucide-react';
-import { transactionsApi, customersApi, reportsApi, extractErrorMessage } from '../services/api';
+import {
+  transactionsApi,
+  customersApi,
+  reportsApi,
+  extractErrorMessage,
+  handleWhatsAppReceiptOutcome,
+} from '../services/api';
 import type { Transaction } from '../types';
 import { useToast } from '../context/ToastContext';
 import {
@@ -18,7 +24,7 @@ import {
 
 export const UdhaarLedgerPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const { showToast } = useToast();
+  const { showToast, showTopAlert, dismissTopAlert } = useToast();
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const thirtyDaysAgo = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
@@ -76,6 +82,11 @@ export const UdhaarLedgerPage: React.FC = () => {
     },
     onSuccess: (tx) => {
       showToast('success', 'Ledger Entry Recorded', `Transaction #${tx.id.slice(0, 8)} saved.`);
+      handleWhatsAppReceiptOutcome(
+        tx.whatsapp_receipt,
+        { showToast, showTopAlert, dismissTopAlert },
+        { triggerBrowserPdfDownload: true }
+      );
       setEntryModalType(null);
       setAmount('');
       setDescription('');
@@ -428,7 +439,18 @@ export const UdhaarLedgerPage: React.FC = () => {
                 type="button"
                 onClick={async () => {
                   const matchedCustomer = customers.find((c) => c.id === receiptTx.customer_id);
-                  const phone = matchedCustomer?.phone || '';
+                  const phone = (matchedCustomer?.phone || '').replace(/\D/g, '').slice(-10);
+                  if (phone.length !== 10) {
+                    const cname = receiptTx.customer_name || 'Customer';
+                    showTopAlert({
+                      type: 'warning',
+                      title: `Mobile Number Saved Nahi Hai — ${cname}`,
+                      message: `${cname} ka mobile number save nahi hai, isliye WhatsApp par message aur PDF receipt nahi bheji ja saki. Kripya unka number add karein.`,
+                      customerId: receiptTx.customer_id,
+                      customerName: cname,
+                    });
+                    return;
+                  }
                   const msg =
                     `🧾 *DukaanSathi Official PDF Receipt*\n` +
                     `Customer: *${receiptTx.customer_name || 'Walk-in'}*\n` +

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type { User, Shop } from '../types';
 import { authApi } from '../services/api';
 
@@ -15,17 +16,22 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [activeShop, setActiveShop] = useState<Shop | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  const applyUser = useCallback((u: User) => {
+  const applyUser = useCallback((u: User, preferActiveShop = false) => {
     setUser(u);
     const savedShopId = localStorage.getItem('dukaansathi_shop_id');
-    const matched = u.shops.find((s) => s.id === savedShopId) || u.active_shop || u.shops[0] || null;
+    const matched = preferActiveShop
+      ? u.active_shop || u.shops[0] || null
+      : u.shops.find((s) => s.id === savedShopId) || u.active_shop || u.shops[0] || null;
     setActiveShop(matched);
     if (matched) {
       localStorage.setItem('dukaansathi_shop_id', matched.id);
+    } else {
+      localStorage.removeItem('dukaansathi_shop_id');
     }
   }, []);
 
@@ -39,27 +45,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       const me = await authApi.me();
-      applyUser(me);
+      applyUser(me, false);
     } catch {
       localStorage.removeItem('dukaansathi_token');
       localStorage.removeItem('dukaansathi_shop_id');
+      queryClient.clear();
       setUser(null);
       setActiveShop(null);
     } finally {
       setIsLoading(false);
     }
-  }, [applyUser]);
+  }, [applyUser, queryClient]);
 
   useEffect(() => {
     void refreshUser();
   }, [refreshUser]);
 
   const setSession = (token: string, newUser: User) => {
+    // Strictly clear cached data from any previous account (especially Demo Account)
+    queryClient.clear();
     localStorage.setItem('dukaansathi_token', token);
-    applyUser(newUser);
+    applyUser(newUser, true);
   };
 
   const switchShop = (shop: Shop) => {
+    queryClient.clear();
     localStorage.setItem('dukaansathi_shop_id', shop.id);
     setActiveShop(shop);
   };
@@ -72,6 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       localStorage.removeItem('dukaansathi_token');
       localStorage.removeItem('dukaansathi_shop_id');
+      queryClient.clear();
       setUser(null);
       setActiveShop(null);
     }

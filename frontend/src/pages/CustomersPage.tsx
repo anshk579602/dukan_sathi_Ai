@@ -26,6 +26,7 @@ import {
   transactionsApi,
   reportsApi,
   extractErrorMessage,
+  handleWhatsAppReceiptOutcome,
 } from '../services/api';
 import type { Customer } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -54,7 +55,8 @@ type CustomerFormValues = z.infer<typeof customerSchema>;
 export const CustomersPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { activeShop } = useAuth();
-  const { showToast } = useToast();
+  const { showToast, showTopAlert, dismissTopAlert } = useToast();
+  const waSentStorageKey = `dukaansathi_wa_sent_log_${activeShop?.id || 'default'}`;
 
   const [search, setSearch] = useState('');
   const [onlyWithBalance, setOnlyWithBalance] = useState(false);
@@ -78,7 +80,7 @@ export const CustomersPage: React.FC = () => {
   const [waMessage, setWaMessage] = useState<string>('');
   const [sentCustomers, setSentCustomers] = useState<Record<string, string>>(() => {
     try {
-      return JSON.parse(localStorage.getItem('dukaansathi_wa_sent_log') || '{}');
+      return JSON.parse(localStorage.getItem(waSentStorageKey) || '{}');
     } catch {
       return {};
     }
@@ -141,6 +143,11 @@ export const CustomersPage: React.FC = () => {
       }),
     onSuccess: (created) => {
       showToast('success', 'Customer Added', `${created.name} added to your shop khata.`);
+      handleWhatsAppReceiptOutcome(
+        created.whatsapp_receipt,
+        { showToast, showTopAlert, dismissTopAlert },
+        { triggerBrowserPdfDownload: true }
+      );
       setIsAddModalOpen(false);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
@@ -187,8 +194,13 @@ export const CustomersPage: React.FC = () => {
         idempotency_key: `qtx-${quickTxModal.customer.id}-${Date.now()}`,
       });
     },
-    onSuccess: () => {
+    onSuccess: (tx) => {
       showToast('success', 'Khata Updated', 'Customer balance & Excel workbook updated.');
+      handleWhatsAppReceiptOutcome(
+        tx.whatsapp_receipt,
+        { showToast, showTopAlert, dismissTopAlert },
+        { triggerBrowserPdfDownload: true }
+      );
       setQuickTxModal(null);
       setQuickAmount('');
       setQuickNote('');
@@ -241,7 +253,7 @@ export const CustomersPage: React.FC = () => {
   const openWhatsAppModal = (c: Customer, mode: 'reminder' | 'receipt' = 'reminder') => {
     setWhatsappModalCustomer(c);
     setWaMode(mode);
-    setWaPhone(c.phone || '9876543210');
+    setWaPhone(c.phone || '');
     setWaMessage(buildWhatsAppText(c, mode));
   };
 
@@ -250,7 +262,7 @@ export const CustomersPage: React.FC = () => {
     const next = { ...sentCustomers, [customerId]: nowStr };
     setSentCustomers(next);
     try {
-      localStorage.setItem('dukaansathi_wa_sent_log', JSON.stringify(next));
+      localStorage.setItem(waSentStorageKey, JSON.stringify(next));
     } catch {
       // ignore
     }
@@ -349,8 +361,8 @@ export const CustomersPage: React.FC = () => {
       ) : sortedCustomers.length === 0 ? (
         <EmptyState
           icon={<Users className="w-6 h-6" />}
-          title="No customers found"
-          description="Add customers or use the Store-Type Switcher above to load sample data."
+          title="No customers yet"
+          description="Add your first customer manually or speak a command like '<Name> ka khata banao aur usme 50 rupaye jod do' in Voice Copilot."
           action={
             <button
               type="button"
@@ -562,7 +574,7 @@ export const CustomersPage: React.FC = () => {
                 type="button"
                 onClick={async () => {
                   try {
-                    await reportsApi.sendWhatsAppReceiptDocument({
+                    const dlRes = await reportsApi.sendWhatsAppReceiptDocument({
                       customer_name: whatsappModalCustomer.name,
                       customer_phone: waPhone,
                       receipt_type:
@@ -577,11 +589,12 @@ export const CustomersPage: React.FC = () => {
                       receipt_id: whatsappModalCustomer.id,
                       caption: waMessage,
                       open_whatsapp: false,
+                      skipNativeShare: true,
                     });
                     showToast(
                       'success',
                       'PDF Document Downloaded!',
-                      `Saved DukaanSathi_Receipt_${whatsappModalCustomer.name}.pdf`
+                      `Saved ${dlRes.fileName}`
                     );
                   } catch (err) {
                     showToast('error', 'PDF Error', extractErrorMessage(err));
@@ -597,10 +610,21 @@ export const CustomersPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={async () => {
+                    const cleanDigits = (waPhone || '').replace(/\D/g, '').slice(-10);
+                    if (cleanDigits.length !== 10) {
+                      showTopAlert({
+                        type: 'warning',
+                        title: `Mobile Number Saved Nahi Hai — ${whatsappModalCustomer.name}`,
+                        message: `${whatsappModalCustomer.name} ka 10-digit mobile number save nahi hai, isliye WhatsApp par message aur PDF receipt nahi bheji ja saki. Kripya unka mobile number enter karein.`,
+                        customerId: whatsappModalCustomer.id,
+                        customerName: whatsappModalCustomer.name,
+                      });
+                      return;
+                    }
                     try {
-                      await reportsApi.sendWhatsAppReceiptDocument({
+                      const res = await reportsApi.sendWhatsAppReceiptDocument({
                         customer_name: whatsappModalCustomer.name,
-                        customer_phone: waPhone,
+                        customer_phone: cleanDigits,
                         receipt_type:
                           waMode === 'reminder'
                             ? 'Udhaar Payment Reminder Statement'
@@ -616,8 +640,16 @@ export const CustomersPage: React.FC = () => {
                       });
                       showToast(
                         'success',
-                        'PDF Receipt Copied to Clipboard & WhatsApp Opened!',
-                        'Press Ctrl + V inside the WhatsApp chat to attach the PDF Document directly!'
+                        res.sharedNatively
+                          ? 'PDF Shared Successfully!'
+                          : res.clipboardCopied
+                          ? 'PDF Downloaded, Copied & WhatsApp Opened!'
+                          : 'PDF Downloaded & WhatsApp Opened!',
+                        res.sharedNatively
+                          ? `${res.fileName} shared via native share sheet.`
+                          : res.clipboardCopied
+                          ? `${res.fileName} downloaded locally & copied to clipboard — press Ctrl + V inside WhatsApp to attach!`
+                          : `${res.fileName} downloaded locally — attach it directly inside the opened WhatsApp chat.`
                       );
                     } catch (err) {
                       showToast('error', 'WhatsApp PDF Error', extractErrorMessage(err));

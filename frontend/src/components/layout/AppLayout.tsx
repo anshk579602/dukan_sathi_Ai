@@ -144,7 +144,8 @@ export const AppLayout: React.FC = () => {
                 <span className="text-xs font-bold text-[#17211B] truncate">{activeShop.name}</span>
               </div>
               <span className="text-[11px] text-[#667085] block truncate mt-0.5">
-                {activeShop.category} • Prototype Demo Mode
+                {activeShop.category}
+                {activeShop.is_demo ? ' • Demo Account' : ''}
               </span>
             </div>
           )}
@@ -177,50 +178,58 @@ export const AppLayout: React.FC = () => {
                 <span className="text-sm font-extrabold text-[#17211B]">
                   {activeShop?.name || 'My Dukaan'}
                 </span>
-                <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-[#D97706]">
-                  Simulated AI & WhatsApp Demo
-                </span>
+                {activeShop?.is_demo ? (
+                  <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-[#D97706]">
+                    Demo Account
+                  </span>
+                ) : (
+                  <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DCFCE7] text-[#166534]">
+                    {activeShop?.category || 'Live Shop'}
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* 1-Tap Store-Type Switcher & Reset Demo */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center bg-[#F8FAF7] p-1 rounded-xl border border-[#E5E7EB]">
-              {(
-                [
-                  { id: 'kirana', label: '🏪 Kirana Store' },
-                  { id: 'sabzi', label: '🥦 Sabzi Shop' },
-                  { id: 'cafe', label: '☕ Small Cafe' },
-                ] as const
-              ).map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  disabled={switchModeMutation.isPending}
-                  onClick={() => switchModeMutation.mutate(st.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                    currentStoreMode === st.id
-                      ? 'bg-[#166534] text-white shadow-sm'
-                      : 'text-[#667085] hover:text-[#17211B]'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </div>
+          {/* 1-Tap Store-Type Switcher & Reset Demo — Strictly Demo Account Only */}
+          {activeShop?.is_demo && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center bg-[#F8FAF7] p-1 rounded-xl border border-[#E5E7EB]">
+                {(
+                  [
+                    { id: 'kirana', label: '🏪 Kirana Store' },
+                    { id: 'sabzi', label: '🥦 Sabzi Shop' },
+                    { id: 'cafe', label: '☕ Small Cafe' },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    disabled={switchModeMutation.isPending}
+                    onClick={() => switchModeMutation.mutate(st.id)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                      currentStoreMode === st.id
+                        ? 'bg-[#166534] text-white shadow-sm'
+                        : 'text-[#667085] hover:text-[#17211B]'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
 
-            <button
-              type="button"
-              disabled={switchModeMutation.isPending}
-              onClick={() => switchModeMutation.mutate(currentStoreMode)}
-              title="Reset Demo to clean initial state"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#DC2626] text-xs font-bold text-[#17211B]"
-            >
-              <RotateCcw className={`w-3.5 h-3.5 ${switchModeMutation.isPending ? 'animate-spin' : ''}`} />
-              <span>Reset Demo</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                disabled={switchModeMutation.isPending}
+                onClick={() => switchModeMutation.mutate(currentStoreMode)}
+                title="Reset Demo to clean initial state"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#DC2626] text-xs font-bold text-[#17211B]"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${switchModeMutation.isPending ? 'animate-spin' : ''}`} />
+                <span>Reset Demo</span>
+              </button>
+            </div>
+          )}
         </header>
 
         {/* Top Daily Hisaab Summary Strip (Always visible across all tabs) */}

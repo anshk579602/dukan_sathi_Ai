@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Mic,
   MicOff,
@@ -20,6 +20,9 @@ import {
   Zap,
   Undo2,
   CloudOff,
+  Phone,
+  MessageCircle,
+  X,
 } from 'lucide-react';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import {
@@ -29,6 +32,7 @@ import {
   transactionsApi,
   reportsApi,
   extractErrorMessage,
+  handleWhatsAppReceiptOutcome,
 } from '../../services/api';
 import type {
   VoiceUIState,
@@ -36,114 +40,20 @@ import type {
   VoiceParseResponse,
   VoiceExecuteResponse,
   VoiceIntent,
+  VoiceConversationState,
 } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { formatINR, BrandLogo } from '../ui/CommonUI';
-
-const STORE_MODE_PRESETS: Record<string, { label: string; command: string }[]> = {
-  kirana: [
-    {
-      label: '🔥 3-in-1 Kirana (Udhaar + Jama + Low Stock)',
-      command:
-        'Ramesh ke khaate mein 250 rupaye chini aur dal ke likh do, Aman ne aaj 100 rupaye udhaar wapas diye, aur pyaj ka stock kam hai.',
-    },
-    {
-      label: '📝 Add Udhaar (Ramesh +₹250)',
-      command: 'Ramesh ko 250 rupaye ka samaan udhaar diya.',
-    },
-    {
-      label: '💵 Repayment (Aman -₹100 UPI)',
-      command: 'Aman ne 100 rupaye upi se wapas diye.',
-    },
-    {
-      label: '📦 Restock (Chini +10 kg)',
-      command: 'Chini ka stock 10 kilo aaya hai.',
-    },
-    {
-      label: '⚠️ Low Stock (Milk)',
-      command: 'Milk ka stock kam hai.',
-    },
-    {
-      label: '📊 Daily Hisaab Suno',
-      command: 'Aaj kitni sale hui?',
-    },
-    {
-      label: '📒 Customer Balance (Ramesh)',
-      command: 'Ramesh ka total udhaar kitna hai?',
-    },
-    {
-      label: '🧾 Voice PDF Receipt on WhatsApp (Ramesh)',
-      command: 'Ramesh ko whatsapp par receipt bhejo.',
-    },
-    {
-      label: '📊 Voice Open MS Excel File',
-      command: 'Excel file kholo.',
-    },
-    {
-      label: '↩️ Voice Undo Last Entry',
-      command: 'Pichli entry undo karo.',
-    },
-    {
-      label: '⚠️ Voice Low-Stock Check',
-      command: 'Kaunsa maal kam hai?',
-    },
-  ],
-  sabzi: [
-    {
-      label: '🔥 3-in-1 Sabzi (Udhaar + Jama + Low Stock)',
-      command:
-        'Raju ke khaate mein 120 rupaye tamatar aur aloo ke likh do, Meena ne 50 rupaye wapas diye, aur hari mirch ka stock kam hai.',
-    },
-    {
-      label: '📝 Sabzi Udhaar (Raju +₹80)',
-      command: 'Raju ko 80 rupaye tamatar udhaar diya.',
-    },
-    {
-      label: '💵 Sabzi Jama (Kanta -₹100)',
-      command: 'Kanta ne 100 rupaye wapas diye.',
-    },
-    {
-      label: '🧾 Voice PDF Receipt on WhatsApp (Raju)',
-      command: 'Raju ko whatsapp par receipt bhejo.',
-    },
-    {
-      label: '📊 Voice Open MS Excel File',
-      command: 'Excel file kholo.',
-    },
-    {
-      label: '↩️ Voice Undo Last Entry',
-      command: 'Pichli entry undo karo.',
-    },
-  ],
-  cafe: [
-    {
-      label: '🔥 3-in-1 Cafe (Udhaar + Jama + Low Stock)',
-      command:
-        'Rahul ke khaate mein 140 rupaye chai aur maggi ke likh do, Priya ne 90 rupaye wapas diye, aur maggi ka stock kam hai.',
-    },
-    {
-      label: '📝 Cafe Udhaar (Rahul +₹60)',
-      command: 'Rahul ko 60 rupaye chai aur samosa udhaar diya.',
-    },
-    {
-      label: '💵 UPI Repayment (Vikash -₹100)',
-      command: 'Vikash ne 100 rupaye upi se wapas diye.',
-    },
-    {
-      label: '🧾 Voice PDF Receipt on WhatsApp (Rahul)',
-      command: 'Rahul ko whatsapp par receipt bhejo.',
-    },
-    {
-      label: '📊 Voice Open MS Excel File',
-      command: 'Excel file kholo.',
-    },
-    {
-      label: '↩️ Voice Undo Last Entry',
-      command: 'Pichli entry undo karo.',
-    },
-  ],
-};
+import {
+  extractLivePhoneDigits,
+  formatExactNumber,
+  isValidIndianMobile,
+} from '../../utils/numberParser';
+import {
+  getQuickActionChips,
+  getDynamicInputPlaceholder,
+} from '../../utils/shopVoiceSuggestions';
 
 const STATE_METADATA: Record<
   VoiceUIState,
@@ -157,13 +67,13 @@ const STATE_METADATA: Record<
   },
   listening: {
     badge: '2 • Listening Live (Sun Raha Hoon...)',
-    title: 'Boliye... Bolna khatam hote hi apne aap save hoga aur AI bolkar sunayega!',
+    title: 'Aaram se bolein — brief pauses pe cutoff nahi hoga; bolna khatam hote hi process hoga!',
     colorClass: 'bg-red-50 text-[#DC2626] border-red-200',
     dotClass: 'bg-[#DC2626] animate-ping',
   },
   processing: {
     badge: '3 • AI Processing',
-    title: 'Splitting compound command & extracting customer, items & amounts...',
+    title: 'Understanding intent, exact numbers, items & shop context...',
     colorClass: 'bg-[#FEF3C7] text-[#D97706] border-amber-200',
     dotClass: 'bg-[#F59E0B] animate-pulse',
   },
@@ -174,8 +84,8 @@ const STATE_METADATA: Record<
     dotClass: 'bg-[#166534]',
   },
   needs_clarification: {
-    badge: '5 • Smart Confirmation Needed',
-    title: 'Uncertain field highlighted below — select or enter missing detail to commit safely',
+    badge: '5 • Follow-Up Needed',
+    title: 'Please answer the prompt below by voice or text to complete',
     colorClass: 'bg-[#FEF3C7] text-[#D97706] border-amber-300',
     dotClass: 'bg-[#D97706]',
   },
@@ -193,13 +103,13 @@ const STATE_METADATA: Record<
   },
   success: {
     badge: '8 • Committed & Synced to Excel',
-    title: 'Ledger, Stock & Excel File Updated! (Use Real Undo below to reverse if needed)',
+    title: 'Ledger, Stock & Excel File Updated!',
     colorClass: 'bg-[#DCFCE7] text-[#15803D] border-green-300',
     dotClass: 'bg-[#15803D]',
   },
   error: {
     badge: '9 • Error / Saved to Pending Queue',
-    title: 'Could not complete immediately. Saved to local pending queue for retry.',
+    title: 'Could not complete immediately. Please retry below.',
     colorClass: 'bg-red-50 text-[#DC2626] border-red-200',
     dotClass: 'bg-[#DC2626]',
   },
@@ -211,6 +121,10 @@ const INTENT_LABELS: Record<VoiceIntent, { label: string; badgeClass: string }> 
   cash_sale: { label: 'Cash / UPI Sale', badgeClass: 'bg-emerald-100 text-[#166534]' },
   low_stock_alert: { label: 'Low-Stock Alert', badgeClass: 'bg-red-100 text-[#DC2626]' },
   stock_update: { label: 'Restock / Stock Update', badgeClass: 'bg-blue-100 text-blue-700' },
+  bulk_stock_add: { label: 'Bulk Stock Addition', badgeClass: 'bg-blue-100 text-blue-700' },
+  update_stock_rates: { label: 'Item Rates Updated', badgeClass: 'bg-emerald-100 text-[#166534]' },
+  create_customer: { label: 'Create Customer Khata', badgeClass: 'bg-indigo-100 text-indigo-700' },
+  update_customer_phone: { label: 'Customer Mobile Saved', badgeClass: 'bg-teal-100 text-teal-800' },
   expense: { label: 'Business Expense', badgeClass: 'bg-purple-100 text-purple-700' },
   query_sales: { label: 'Daily Hisaab Summary', badgeClass: 'bg-gray-100 text-[#17211B]' },
   query_customer_udhaar: { label: 'Customer Balance Check', badgeClass: 'bg-gray-100 text-[#17211B]' },
@@ -231,13 +145,13 @@ export const VoiceAssistantPanel: React.FC<{
 }> = ({ compact = false, autoStartMic = false, onSuccessCallback }) => {
   const queryClient = useQueryClient();
   const { activeShop } = useAuth();
-  const { showToast } = useToast();
+  const { showToast, showTopAlert, dismissTopAlert } = useToast();
+
+  const queueStorageKey = `dukaansathi_pending_voice_queue_${activeShop?.id || 'default'}`;
 
   const [uiState, setUiState] = useState<VoiceUIState>('idle');
   const [transcript, setTranscript] = useState<string>('');
-  // Default to en-IN (Indian English / Hinglish) as it has the fastest & most reliable recognition in Windows Chrome/Edge
   const [langHint, setLangHint] = useState<string>('en-IN');
-  const [directExecuteMode] = useState<boolean>(false);
   const [ttsEnabled, setTtsEnabled] = useState<boolean>(true);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [spokenResponseText, setSpokenResponseText] = useState<string>('');
@@ -252,48 +166,64 @@ export const VoiceAssistantPanel: React.FC<{
   const [micLevel, setMicLevel] = useState<number>(0);
   const [reversingTxId, setReversingTxId] = useState<string | null>(null);
   const [undoneIds, setUndoneIds] = useState<string[]>([]);
-  const [pendingQueue, setPendingQueue] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('dukaansathi_pending_voice_queue') || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [pendingQueue, setPendingQueue] = useState<string[]>([]);
 
   const [parseResult, setParseResult] = useState<VoiceParseResponse | null>(null);
   const [editableActions, setEditableActions] = useState<ParsedVoiceAction[]>([]);
   const [editingActionId, setEditingActionId] = useState<string | null>(null);
   const [execResult, setExecResult] = useState<VoiceExecuteResponse | null>(null);
+  const [conversationState, setConversationState] = useState<VoiceConversationState | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>('');
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recognitionRef = useRef<any>(null);
   const transcriptRef = useRef<string>('');
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasSubmittedCurrentSessionRef = useRef<boolean>(false);
+  const wasVoiceTriggeredRef = useRef<boolean>(false);
+  const conversationStateRef = useRef<VoiceConversationState | null>(null);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const animFrameRef = useRef<number | null>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const startListeningRef = useRef<(() => void) | null>(null);
 
-  const categoryLower = (activeShop?.category || '').toLowerCase();
-  const activeModeKey =
-    categoryLower.includes('sabzi') || categoryLower.includes('vegetable')
-      ? 'sabzi'
-      : categoryLower.includes('cafe') || categoryLower.includes('tea')
-      ? 'cafe'
-      : 'kirana';
-  const currentPresets = STORE_MODE_PRESETS[activeModeKey] || STORE_MODE_PRESETS.kirana;
+  useEffect(() => {
+    conversationStateRef.current = conversationState;
+  }, [conversationState]);
+
+  // Load shop-scoped pending queue whenever activeShop changes
+  useEffect(() => {
+    try {
+      setPendingQueue(JSON.parse(localStorage.getItem(queueStorageKey) || '[]'));
+    } catch {
+      setPendingQueue([]);
+    }
+    setConversationState(null);
+  }, [queueStorageKey]);
 
   const { data: customers = [] } = useQuery({
-    queryKey: ['customers'],
+    queryKey: ['customers', activeShop?.id],
     queryFn: () => customersApi.list(),
   });
 
   const { data: products = [] } = useQuery({
-    queryKey: ['products'],
+    queryKey: ['products', activeShop?.id],
     queryFn: () => inventoryApi.list(),
   });
+
+  const dynamicChips = useMemo(
+    () => getQuickActionChips({ shop: activeShop, customers, products }),
+    [activeShop, customers, products]
+  );
+
+  const dynamicPlaceholder = useMemo(
+    () => getDynamicInputPlaceholder(activeShop),
+    [activeShop]
+  );
 
   const stopAudioMeter = useCallback(() => {
     if (animFrameRef.current) {
@@ -339,22 +269,27 @@ export const VoiceAssistantPanel: React.FC<{
   const savePendingQueue = (nextQueue: string[]) => {
     setPendingQueue(nextQueue);
     try {
-      localStorage.setItem('dukaansathi_pending_voice_queue', JSON.stringify(nextQueue));
+      localStorage.setItem(queueStorageKey, JSON.stringify(nextQueue));
     } catch {
       // ignore
     }
   };
 
-  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
-
-  // ElevenLabs Multilingual v2 / Neural HD MP3 Audio Player ONLY (No duplicate robotic voice!)
+  // Speak via ElevenLabs / Neural HD MP3 Audio Player and optionally invoke callback when finished
   const speakFeedback = useCallback(
-    async (text: string, force = false) => {
-      if (!text || (!ttsEnabled && !force)) return;
-      const cleanForSpeech = text.replace(/₹/g, ' rupaye ');
+    async (text: string, force = false, onFinished?: () => void) => {
+      if (!text) {
+        onFinished?.();
+        return;
+      }
       setSpokenResponseText(text);
+      if (!ttsEnabled && !force) {
+        onFinished?.();
+        return;
+      }
 
-      // Stop any currently playing audio or old browser speechSynthesis
+      const cleanForSpeech = text.replace(/₹/g, ' rupaye ');
+
       if (audioPlayerRef.current) {
         try {
           audioPlayerRef.current.pause();
@@ -393,16 +328,20 @@ export const VoiceAssistantPanel: React.FC<{
           audio.onended = () => {
             setIsSpeaking(false);
             URL.revokeObjectURL(audioUrl);
+            onFinished?.();
           };
           audio.onerror = () => {
             setIsSpeaking(false);
             URL.revokeObjectURL(audioUrl);
+            onFinished?.();
           };
           await audio.play();
+          return;
         } catch {
           setIsSpeaking(false);
         }
       }
+      onFinished?.();
     },
     [ttsEnabled]
   );
@@ -422,49 +361,94 @@ export const VoiceAssistantPanel: React.FC<{
   }, [queryClient, onSuccessCallback]);
 
   const handleDirectSpeakAndExecute = useCallback(
-    async (textToRun?: string) => {
+    async (textToRun?: string, triggeredByMic = false) => {
       const cleanText = (textToRun ?? transcriptRef.current ?? transcript).trim();
       if (!cleanText) {
         showToast('warning', 'Kuch Boliye', 'Mic dabayein ya command likhein.');
         return;
       }
+      wasVoiceTriggeredRef.current = triggeredByMic;
       setTranscript(cleanText);
       transcriptRef.current = cleanText;
       setErrorMessage(null);
-      setExecResult(null);
       setUndoneIds([]);
       setUiState('executing');
 
       try {
         const res = await voiceApi.directExecute(cleanText, langHint);
-        setParseResult(res.parsed);
-        setEditableActions(res.parsed.actions);
+        if (res.parsed) {
+          setParseResult(res.parsed);
+          setEditableActions(res.parsed.actions);
+        }
+
+        const nextConv = res.conversation_state || null;
+        setConversationState(nextConv);
+
+        // Process automatic WhatsApp receipt & missing-phone TOP alerts cleanly
+        const receipts = res.whatsapp_receipts || res.executed?.whatsapp_receipts || [];
+        for (const wa of receipts) {
+          handleWhatsAppReceiptOutcome(
+            wa,
+            { showToast, showTopAlert, dismissTopAlert },
+            { triggerBrowserPdfDownload: wa.status === 'triggered' }
+          );
+        }
+
+        const autoReopenMic = () => {
+          if (triggeredByMic && nextConv?.is_expecting_reply) {
+            setTimeout(() => {
+              startListeningRef.current?.();
+            }, 350);
+          }
+        };
 
         if (res.status === 'needs_clarification' || !res.executed) {
           setUiState('needs_clarification');
-          void speakFeedback(res.tts_message, false);
+          setTranscript('');
+          transcriptRef.current = '';
+          void speakFeedback(res.tts_message, false, autoReopenMic);
+          refreshAllShopQueries();
           return;
         }
 
         setExecResult(res.executed);
-        setUiState('success');
-        void speakFeedback(res.tts_message, false);
-        showToast('success', 'Hisaab & Excel Updated!', res.tts_message);
+        setUiState(nextConv?.is_expecting_reply ? 'needs_clarification' : 'success');
+        if (nextConv?.is_expecting_reply) {
+          setTranscript('');
+          transcriptRef.current = '';
+        }
+
+        void speakFeedback(res.tts_message, false, autoReopenMic);
+        showToast(
+          'success',
+          nextConv?.is_expecting_reply ? 'Saved — Follow-Up Active' : 'Hisaab & Excel Updated!',
+          res.tts_message
+        );
         refreshAllShopQueries();
 
-        // Execute any client-side actions (e.g., browser PDF receipt download or store mode refresh)
-        for (const r of res.executed.results) {
-          if (r.client_action?.type === 'download_receipt_pdf') {
-            void reportsApi.sendWhatsAppReceiptDocument({
-              customer_name: String(r.client_action.customer_name || 'Customer'),
-              customer_phone: String(r.client_action.customer_phone || ''),
-              receipt_type: 'Voice Generated Official Khata Receipt',
-              amount: Number(r.client_action.amount || 0),
-              total_credit: Number(r.client_action.total_credit || 0),
-              total_repaid: Number(r.client_action.total_repaid || 0),
-              current_balance: Number(r.client_action.current_balance || 0),
-              open_whatsapp: false,
-            });
+        // Execute explicit PDF download only if not already handled by whatsapp_receipts above
+        if (receipts.length === 0) {
+          for (const r of res.executed.results) {
+            if (r.client_action?.type === 'download_receipt_pdf') {
+              const hasPhone = Boolean(String(r.client_action.customer_phone || '').trim());
+              const alreadyClip = Boolean(r.client_action.clipboard_copied);
+              void reportsApi
+                .sendWhatsAppReceiptDocument({
+                  customer_name: String(r.client_action.customer_name || 'Customer'),
+                  customer_phone: String(r.client_action.customer_phone || ''),
+                  receipt_type: 'Voice Generated Official Khata Receipt',
+                  amount: Number(r.client_action.amount || 0),
+                  total_credit: Number(r.client_action.total_credit || 0),
+                  total_repaid: Number(r.client_action.total_repaid || 0),
+                  current_balance: Number(r.client_action.current_balance || 0),
+                  open_whatsapp: hasPhone && !alreadyClip,
+                  copy_to_clipboard: hasPhone && !alreadyClip,
+                  skipNativeShare: true,
+                })
+                .catch((dlErr) => {
+                  showToast('error', 'PDF Receipt Download Failed', extractErrorMessage(dlErr));
+                });
+            }
           }
         }
       } catch (err) {
@@ -474,7 +458,7 @@ export const VoiceAssistantPanel: React.FC<{
         void speakFeedback(`Galti hui: ${msg}`, false);
       }
     },
-    [transcript, langHint, speakFeedback, showToast, refreshAllShopQueries]
+    [transcript, langHint, speakFeedback, showToast, showTopAlert, dismissTopAlert, refreshAllShopQueries]
   );
 
   const startAudioLevelMeter = async () => {
@@ -505,16 +489,41 @@ export const VoiceAssistantPanel: React.FC<{
     }
   };
 
+  const finalizeAndSubmitListening = useCallback(() => {
+    if (hasSubmittedCurrentSessionRef.current) return;
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    const captured = transcriptRef.current.trim();
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    stopAudioMeter();
+    if (captured) {
+      hasSubmittedCurrentSessionRef.current = true;
+      void handleDirectSpeakAndExecute(captured, true);
+    } else {
+      setUiState((prev) => (prev === 'listening' ? 'idle' : prev));
+    }
+  }, [stopAudioMeter, handleDirectSpeakAndExecute]);
+
   const startListening = useCallback(() => {
     setErrorMessage(null);
-    setExecResult(null);
+    if (!conversationStateRef.current?.is_expecting_reply) {
+      setExecResult(null);
+    }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
       showToast(
         'info',
         'Browser Speech Recognition Unavailable',
-        'Please use Google Chrome or Microsoft Edge for live voice recognition, or tap a command chip below.'
+        'Please use Google Chrome or Microsoft Edge for live voice recognition, or type your command below.'
       );
       return;
     }
@@ -527,43 +536,88 @@ export const VoiceAssistantPanel: React.FC<{
           // ignore
         }
       }
+      if (silenceTimerRef.current) {
+        clearTimeout(silenceTimerRef.current);
+        silenceTimerRef.current = null;
+      }
 
+      hasSubmittedCurrentSessionRef.current = false;
       void startAudioLevelMeter();
 
       const recognition = new SpeechRecognition();
       recognition.lang = langHint;
       recognition.interimResults = true;
-      recognition.continuous = false;
-      recognition.maxAlternatives = 1;
+      // Continuous listening prevents premature cutoffs during pauses, multi-item lists, or 10-digit phone dictation!
+      recognition.continuous = true;
+      recognition.maxAlternatives = 3;
 
       transcriptRef.current = '';
       setTranscript('');
+
+      const activeListenMode = conversationStateRef.current?.listen_mode || 'normal';
+      const prevPhoneDigits = String(
+        conversationStateRef.current?.pending_context?.collected_digits || ''
+      );
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       recognition.onresult = (event: any) => {
         let combined = '';
         for (let i = 0; i < event.results.length; i++) {
-          combined += event.results[i][0].transcript + ' ';
+          const resList = event.results[i];
+          // Pick the best alternative — prefer numeric clarity when capturing phone digits or numbers
+          let bestTranscript = resList[0]?.transcript || '';
+          if (resList.length > 1) {
+            for (let a = 0; a < resList.length; a++) {
+              const cand = String(resList[a]?.transcript || '');
+              if (activeListenMode === 'phone_number') {
+                if (extractLivePhoneDigits(cand).length > extractLivePhoneDigits(bestTranscript).length) {
+                  bestTranscript = cand;
+                }
+              } else if (/\d/.test(cand) && !/\d/.test(bestTranscript)) {
+                bestTranscript = cand;
+              }
+            }
+          }
+          combined += bestTranscript + ' ';
         }
+
         const cleaned = combined.trim();
         transcriptRef.current = cleaned;
         setTranscript(cleaned);
+
+        // Reset adaptive silence timer on every spoken chunk
+        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+
+        let waitMs = activeListenMode === 'phone_number' ? 4200 : activeListenMode === 'bulk_rates' ? 3200 : 2200;
+
+        // If capturing a 10-digit mobile number and valid 10 digits [6-9] are captured, settle quickly!
+        if (activeListenMode === 'phone_number') {
+          const totalCapturedDigits = extractLivePhoneDigits(prevPhoneDigits + ' ' + cleaned);
+          if (isValidIndianMobile(totalCapturedDigits)) {
+            waitMs = 1100;
+          }
+        }
+
+        silenceTimerRef.current = setTimeout(() => {
+          finalizeAndSubmitListening();
+        }, waitMs);
       };
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       recognition.onerror = (event: any) => {
         stopAudioMeter();
+        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
         if (event.error === 'no-speech') {
-          setUiState('idle');
+          setUiState(conversationStateRef.current?.is_expecting_reply ? 'needs_clarification' : 'idle');
           showToast(
             'warning',
             'Aawaz Sunai Nahi Di',
-            'Kripya mic ke paas thoda tez bolein ya neeche command button dabayein.'
+            'Kripya mic ke paas saaf bolein ya neeche text box mein likhein.'
           );
           return;
         }
         if (event.error === 'aborted') {
-          setUiState('idle');
+          setUiState(conversationStateRef.current?.is_expecting_reply ? 'needs_clarification' : 'idle');
           return;
         }
         setUiState('error');
@@ -574,12 +628,23 @@ export const VoiceAssistantPanel: React.FC<{
 
       recognition.onend = () => {
         stopAudioMeter();
-        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+        if (silenceTimerRef.current) {
+          clearTimeout(silenceTimerRef.current);
+          silenceTimerRef.current = null;
+        }
+        if (hasSubmittedCurrentSessionRef.current) return;
         const captured = transcriptRef.current.trim();
         if (captured) {
-          void handleDirectSpeakAndExecute(captured);
+          hasSubmittedCurrentSessionRef.current = true;
+          void handleDirectSpeakAndExecute(captured, true);
         } else {
-          setUiState((prev) => (prev === 'listening' ? 'idle' : prev));
+          setUiState((prev) =>
+            prev === 'listening'
+              ? conversationStateRef.current?.is_expecting_reply
+                ? 'needs_clarification'
+                : 'idle'
+              : prev
+          );
         }
       };
 
@@ -591,21 +656,16 @@ export const VoiceAssistantPanel: React.FC<{
       setUiState('error');
       setErrorMessage(extractErrorMessage(err));
     }
-  }, [langHint, showToast, stopAudioMeter, handleDirectSpeakAndExecute]);
+  }, [langHint, showToast, stopAudioMeter, finalizeAndSubmitListening, handleDirectSpeakAndExecute]);
+
+  useEffect(() => {
+    startListeningRef.current = startListening;
+  }, [startListening]);
 
   const stopListening = useCallback(() => {
-    stopAudioMeter();
-    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-    }
-  }, [stopAudioMeter]);
+    finalizeAndSubmitListening();
+  }, [finalizeAndSubmitListening]);
 
-  // If opened from bottom-center "Push-to-Talk Voice Hisaab", automatically start listening!
   useEffect(() => {
     if (autoStartMic) {
       const t = setTimeout(() => {
@@ -615,15 +675,33 @@ export const VoiceAssistantPanel: React.FC<{
     }
   }, [autoStartMic, startListening]);
 
-  const handleRealUndoTransaction = async (txId: string) => {
-    setReversingTxId(txId);
+  const handleCancelFollowUp = async () => {
     try {
-      await transactionsApi.reverse(txId, 'Undo from Voice Assistant Live Card');
-      setUndoneIds((prev) => [...prev, txId]);
+      if (typeof voiceApi.resetSession === 'function') {
+        await voiceApi.resetSession();
+      }
+    } catch {
+      // ignore
+    }
+    setConversationState(null);
+    setUiState('idle');
+    setTranscript('');
+    transcriptRef.current = '';
+  };
+
+  const handleRealUndoTransaction = async (refId: string, intent?: string) => {
+    setReversingTxId(refId);
+    try {
+      if (intent === 'expense') {
+        await transactionsApi.deleteExpense(refId);
+      } else {
+        await transactionsApi.reverse(refId, 'Instant Undo from Voice Assistant Card');
+      }
+      setUndoneIds((prev) => [...prev, refId]);
       const undoMsg =
-        'Entry undo kar di gayi hai. Customer balance aur stock wapas pehle jaisa ho gaya hai.';
+        'Entry instant undo kar di gayi hai. Customer balance aur stock wapas pehle jaisa ho gaya hai.';
       void speakFeedback(undoMsg, true);
-      showToast('success', 'Real Undo Complete!', undoMsg);
+      showToast('success', 'Instant Undo Complete!', undoMsg);
       refreshAllShopQueries();
     } catch (err) {
       showToast('error', 'Undo Failed', extractErrorMessage(err));
@@ -636,11 +714,6 @@ export const VoiceAssistantPanel: React.FC<{
     const cleanText = (textToParse ?? transcript).trim();
     if (!cleanText) {
       showToast('warning', 'Empty Command', 'Please speak or enter a command first.');
-      return;
-    }
-
-    if (directExecuteMode && typeof voiceApi.directExecute === 'function') {
-      await handleDirectSpeakAndExecute(cleanText);
       return;
     }
 
@@ -742,6 +815,14 @@ export const VoiceAssistantPanel: React.FC<{
       setExecResult(res);
       setUiState('success');
 
+      for (const wa of res.whatsapp_receipts || []) {
+        handleWhatsAppReceiptOutcome(
+          wa,
+          { showToast, showTopAlert, dismissTopAlert },
+          { triggerBrowserPdfDownload: wa.status === 'triggered' }
+        );
+      }
+
       const spokenText =
         res.results.map((r) => r.query_answer || r.title).join('. ') ||
         'Hisaab aur Excel file update ho gaya hai.';
@@ -757,10 +838,15 @@ export const VoiceAssistantPanel: React.FC<{
   };
 
   const handleReset = () => {
-    stopListening();
-    setUiState('idle');
-    setTranscript('');
-    transcriptRef.current = '';
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // ignore
+      }
+    }
+    stopAudioMeter();
+    void handleCancelFollowUp();
     setParseResult(null);
     setEditableActions([]);
     setEditingActionId(null);
@@ -772,16 +858,20 @@ export const VoiceAssistantPanel: React.FC<{
 
   const meta = STATE_METADATA[uiState];
 
+  // Live phone-digit progress when in awaiting_customer_phone flow
+  const livePhoneDigits =
+    conversationState?.pending_flow === 'awaiting_customer_phone'
+      ? extractLivePhoneDigits(
+          `${conversationState.pending_context?.collected_digits || ''} ${transcript}`
+        )
+      : '';
+
   return (
     <div className="bg-white rounded-2xl border border-[#E5E7EB] shadow-sm overflow-hidden animate-fade-up">
       {/* Top Banner */}
       <div className="relative bg-gradient-to-r from-[#166534] via-[#15803D] to-[#14532D] px-6 py-4 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 overflow-hidden">
         <div className="flex items-center gap-3.5">
-          <BrandLogo
-            size="md"
-            animated
-            showRipple={uiState === 'listening' || isSpeaking}
-          />
+          <BrandLogo size="md" animated showRipple={uiState === 'listening' || isSpeaking} />
           <div>
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#F59E0B] animate-pulse" />
@@ -795,7 +885,7 @@ export const VoiceAssistantPanel: React.FC<{
           </div>
         </div>
 
-        {/* Controls: Active Push-to-Talk Trigger + Voice TTS Test/Toggle + Language */}
+        {/* Controls */}
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
           <button
             type="button"
@@ -809,7 +899,7 @@ export const VoiceAssistantPanel: React.FC<{
             {uiState === 'listening' ? (
               <>
                 <MicOff className="w-3.5 h-3.5" />
-                <span>Stop Talking</span>
+                <span>Done / Submit</span>
               </>
             ) : (
               <>
@@ -835,7 +925,7 @@ export const VoiceAssistantPanel: React.FC<{
             }`}
           >
             {ttsEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            <span>{ttsEnabled ? 'ElevenLabs / HD Voice ON' : 'Voice Muted'}</span>
+            <span>{ttsEnabled ? 'HD Voice ON' : 'Voice Muted'}</span>
           </button>
 
           <button
@@ -844,7 +934,7 @@ export const VoiceAssistantPanel: React.FC<{
             className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/20"
             title="Configure ElevenLabs API Key & Voice ID"
           >
-            ⚙️ ElevenLabs Key
+            ⚙️ Voice Key
           </button>
 
           <select
@@ -896,6 +986,174 @@ export const VoiceAssistantPanel: React.FC<{
           </div>
         )}
 
+        {/* Active Multi-Turn Conversational Follow-Up Banner */}
+        {conversationState?.is_expecting_reply && (
+          <div
+            data-testid="voice-followup-card"
+            className="bg-[#FEF3C7] border-2 border-[#D97706] rounded-2xl p-4 space-y-3"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                {conversationState.pending_flow === 'awaiting_customer_phone' ? (
+                  <Phone className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5" />
+                ) : (
+                  <MessageCircle className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#B45309] block">
+                    {conversationState.pending_flow === 'awaiting_stock_rates'
+                      ? 'Multi-Turn Flow • Waiting for Item Rates'
+                      : conversationState.pending_flow === 'awaiting_customer_phone'
+                      ? 'Multi-Turn Flow • Listening Patiently for 10-Digit Mobile Number'
+                      : conversationState.pending_flow === 'awaiting_missing_customer'
+                      ? 'Multi-Turn Flow • Waiting for Customer Name'
+                      : 'Multi-Turn Flow • Waiting for Exact Amount'}
+                  </span>
+                  <p className="text-sm font-bold text-[#17211B] mt-0.5">
+                    {conversationState.prompt_text || spokenResponseText}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCancelFollowUp()}
+                className="p-1.5 rounded-lg bg-white/80 hover:bg-white text-[#667085]"
+                aria-label="Cancel follow-up"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Pending Stock Items Badges */}
+            {conversationState.pending_flow === 'awaiting_stock_rates' &&
+              Array.isArray(conversationState.pending_context?.items) && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {conversationState.pending_context.items.map(
+                      (it: {
+                        product_id: string;
+                        name: string;
+                        quantity: number;
+                        unit: string;
+                        purchase_price?: number;
+                        selling_price?: number;
+                        rate_saved?: boolean;
+                      }) => (
+                        <span
+                          key={it.product_id}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                            it.rate_saved
+                              ? 'bg-[#DCFCE7] text-[#15803D] border-green-300'
+                              : 'bg-white text-[#17211B] border-amber-300'
+                          }`}
+                        >
+                          {it.rate_saved ? '✓ ' : ''}
+                          {it.name} ({it.quantity} {it.unit})
+                          {it.rate_saved && (it.purchase_price || it.selling_price)
+                            ? ` • ${it.purchase_price ? `Buy ₹${it.purchase_price}` : ''}${
+                                it.purchase_price && it.selling_price ? ' / ' : ''
+                              }${it.selling_price ? `Sell ₹${it.selling_price}` : ''}`
+                            : ''}
+                        </span>
+                      )
+                    )}
+                  </div>
+                  <p className="text-[11px] font-medium text-[#92400E]">
+                    Tip: Speak both purchase &amp; selling prices together — e.g.{' '}
+                    <span className="font-bold">
+                      &ldquo;aloo 20 mein kharida 30 mein bechna hai, bhindi 35 mein kharidi 50 mein bechni hai&rdquo;
+                    </span>
+                  </p>
+                </div>
+              )}
+
+            {/* Live 10-Digit Mobile Progress Bar */}
+            {conversationState.pending_flow === 'awaiting_customer_phone' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-white/90 rounded-xl px-3.5 py-2 border border-amber-200">
+                <div className="text-xs font-bold text-[#17211B]">
+                  Captured Digits:{' '}
+                  <span
+                    className={`font-mono text-sm ${
+                      livePhoneDigits.length >= 10 && !isValidIndianMobile(livePhoneDigits)
+                        ? 'text-[#DC2626]'
+                        : 'text-[#166534]'
+                    }`}
+                  >
+                    {livePhoneDigits || '—'}
+                  </span>{' '}
+                  <span className="text-[#667085]">({Math.min(10, livePhoneDigits.length)}/10)</span>
+                  {livePhoneDigits.length >= 10 && !isValidIndianMobile(livePhoneDigits) && (
+                    <span className="ml-2 text-[11px] font-bold text-[#DC2626]">
+                      (Must be 10 digits starting 6-9)
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {livePhoneDigits.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDirectSpeakAndExecute('galat phir se', false)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 text-xs font-bold hover:bg-gray-50"
+                    >
+                      Clear Digits
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => startListening()}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#166534] text-white text-xs font-bold"
+                  >
+                    <Mic className="w-3.5 h-3.5" />
+                    Speak Number
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="skip-customer-phone-button"
+                    onClick={() =>
+                      void handleDirectSpeakAndExecute(
+                        conversationState.detected_language === 'english'
+                          ? "I don't have the number"
+                          : conversationState.detected_language === 'hindi'
+                          ? 'मेरे पास नंबर नहीं है'
+                          : 'mere paas number nahi hai',
+                        false
+                      )
+                    }
+                    className="px-3 py-1 rounded-lg bg-white border border-amber-400 text-[#B45309] text-xs font-bold hover:bg-amber-50"
+                  >
+                    No Number / Skip
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {conversationState.pending_flow === 'awaiting_stock_rates' && (
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => startListening()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#166534] text-white text-xs font-bold"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  Speak Rates Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleDirectSpeakAndExecute(
+                      conversationState.detected_language === 'english' ? 'skip' : 'baad mein',
+                      false
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-white border border-amber-400 text-[#B45309] text-xs font-bold"
+                >
+                  Skip Rates for Now
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Visual Voice State Indicator Bar */}
         <div
           data-testid="voice-state-banner"
@@ -910,7 +1168,7 @@ export const VoiceAssistantPanel: React.FC<{
               <p className="text-xs sm:text-sm font-medium">{meta.title}</p>
             </div>
           </div>
-          {uiState !== 'idle' && (
+          {(uiState !== 'idle' || conversationState?.is_expecting_reply) && (
             <button
               type="button"
               onClick={handleReset}
@@ -925,15 +1183,14 @@ export const VoiceAssistantPanel: React.FC<{
         {/* Optional ElevenLabs API Key Configuration Panel */}
         {showElevenLabsConfig && (
           <div className="bg-[#F8FAF7] border-2 border-[#166534] rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#166534]">
-                  🎙️ ElevenLabs Multilingual v2 Voice Configuration
-                </h4>
-                <p className="text-xs text-[#667085]">
-                  Enter your ElevenLabs API key (`xi-api-key`) for ElevenLabs voice synthesis. When left blank, DukaanSathi automatically uses Studio Neural Hindi HD (`hi-IN-SwaraNeural`).
-                </p>
-              </div>
+            <div>
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#166534]">
+                🎙️ ElevenLabs Multilingual v2 Voice Configuration
+              </h4>
+              <p className="text-xs text-[#667085]">
+                Enter your ElevenLabs API key for ElevenLabs voice synthesis. When left blank,
+                DukaanSathi automatically uses Studio Neural Hindi HD (hi-IN-SwaraNeural).
+              </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <input
@@ -974,10 +1231,7 @@ export const VoiceAssistantPanel: React.FC<{
                       ? 'ElevenLabs Multilingual v2 API key activated.'
                       : 'Using Studio Neural Hindi HD Voice.'
                   );
-                  void speakFeedback(
-                    'Namaste! DukaanSathi AI voice test safal raha.',
-                    true
-                  );
+                  void speakFeedback('Namaste! DukaanSathi AI voice test safal raha.', true);
                 }}
                 className="px-4 py-1.5 rounded-xl bg-[#166534] text-white text-xs font-bold"
               >
@@ -987,7 +1241,7 @@ export const VoiceAssistantPanel: React.FC<{
           </div>
         )}
 
-        {/* Spoken Voice Audio Output (Text-to-Speech Banner) */}
+        {/* Spoken Voice Audio Output Banner */}
         {spokenResponseText && (
           <div className="bg-[#FEF3C7]/80 border border-[#F59E0B] rounded-xl px-4 py-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -1012,8 +1266,8 @@ export const VoiceAssistantPanel: React.FC<{
           </div>
         )}
 
-        {/* Live Parsed Action Card (Appears right above Mic when Executed) */}
-        {uiState === 'success' && execResult && (
+        {/* Live Parsed Action Card (Executed) */}
+        {execResult && execResult.results.length > 0 && (uiState === 'success' || conversationState?.is_expecting_reply) && (
           <div
             data-testid="voice-success-summary"
             className="bg-[#DCFCE7]/60 border-2 border-[#15803D] rounded-2xl p-4 space-y-3"
@@ -1026,51 +1280,153 @@ export const VoiceAssistantPanel: React.FC<{
                     Live Parsed Action Card — Executed ({execResult.results.length} Operation
                     {execResult.results.length > 1 ? 's' : ''})
                   </h3>
-                  <p className="text-xs text-[#166534]">
-                    Spoken: &ldquo;{transcript}&rdquo; • Synced to Ledger & Excel
-                  </p>
+                  <p className="text-xs text-[#166534]">Synced to Ledger, Inventory &amp; Excel</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="px-3 py-1.5 rounded-xl bg-[#166534] text-white text-xs font-semibold"
-              >
-                New Command
-              </button>
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const firstUndoable = execResult.results.find(
+                    (resItem) =>
+                      Boolean(resItem.reference_id) &&
+                      !undoneIds.includes(resItem.reference_id!) &&
+                      (resItem.intent === 'credit_sale' ||
+                        resItem.intent === 'repayment' ||
+                        resItem.intent === 'cash_sale' ||
+                        resItem.intent === 'expense')
+                  );
+                  if (!firstUndoable?.reference_id) return null;
+                  return (
+                    <button
+                      type="button"
+                      data-testid="header-instant-undo-button"
+                      onClick={() =>
+                        void handleRealUndoTransaction(firstUndoable.reference_id!, firstUndoable.intent)
+                      }
+                      disabled={reversingTxId === firstUndoable.reference_id}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-red-50 text-[#DC2626] border border-red-300 text-xs font-extrabold shadow-sm"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      {reversingTxId === firstUndoable.reference_id ? 'Reversing...' : 'Instant Undo'}
+                    </button>
+                  );
+                })()}
+                {!conversationState?.is_expecting_reply && (
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="px-3 py-1.5 rounded-xl bg-[#166534] text-white text-xs font-semibold"
+                  >
+                    New Command
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {execResult.results.map((r) => {
-                const isReversibleTx =
-                  r.reference_id &&
+                const isReversible =
+                  Boolean(r.reference_id) &&
                   (r.intent === 'credit_sale' ||
                     r.intent === 'repayment' ||
-                    r.intent === 'cash_sale');
-                const isAlreadyUndone = r.reference_id && undoneIds.includes(r.reference_id);
+                    r.intent === 'cash_sale' ||
+                    r.intent === 'expense');
+                const isAlreadyUndone = Boolean(r.reference_id && undoneIds.includes(r.reference_id));
+                const ca = (r.client_action || {}) as Record<string, unknown>;
+                const matchedCust = customers.find(
+                  (c) =>
+                    (ca.customer_id && c.id === String(ca.customer_id)) ||
+                    (ca.customer_name && c.name.toLowerCase() === String(ca.customer_name).toLowerCase())
+                );
+                const custName =
+                  (ca.customer_name ? String(ca.customer_name) : '') ||
+                  r.whatsapp_receipt?.customer_name ||
+                  matchedCust?.name ||
+                  '';
+                const exactAmt =
+                  typeof ca.amount === 'number'
+                    ? ca.amount
+                    : r.whatsapp_receipt?.amount;
+                const itemsText = ca.items_summary ? String(ca.items_summary) : '';
+                const phoneVal =
+                  r.whatsapp_receipt?.customer_phone ||
+                  (ca.customer_phone ? String(ca.customer_phone) : '') ||
+                  matchedCust?.phone ||
+                  '';
+                const phoneMissing =
+                  r.whatsapp_receipt?.status === 'missing_phone' ||
+                  ca.phone_status === 'missing';
+                const intentDisplay =
+                  INTENT_LABELS[r.intent as VoiceIntent]?.label || r.intent.replace(/_/g, ' ');
 
                 return (
                   <div
                     key={r.action_id}
-                    className={`bg-white rounded-xl p-3.5 border shadow-sm flex flex-col justify-between gap-2 ${
+                    data-testid={`voice-executed-card-${r.action_id}`}
+                    className={`bg-white rounded-xl p-3.5 border shadow-sm flex flex-col justify-between gap-2.5 ${
                       isAlreadyUndone ? 'opacity-50 border-red-300' : 'border-green-200'
                     }`}
                   >
-                    <div>
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[#DCFCE7] text-[#166534]">
-                        {r.intent.replace('_', ' ')}
-                      </span>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span
+                          className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded ${
+                            r.intent === 'repayment'
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : r.intent === 'credit_sale'
+                              ? 'bg-amber-100 text-[#D97706]'
+                              : 'bg-[#DCFCE7] text-[#166534]'
+                          }`}
+                        >
+                          {intentDisplay}
+                        </span>
+                        {exactAmt !== undefined && exactAmt !== null && exactAmt > 0 && (
+                          <span className="text-xs font-black text-[#17211B]">
+                            {r.intent === 'repayment' ? '-' : ''}₹{formatExactNumber(exactAmt)}
+                          </span>
+                        )}
+                      </div>
+
                       <h4
-                        className={`text-xs font-bold text-[#17211B] mt-1.5 ${
+                        className={`text-xs font-bold text-[#17211B] ${
                           isAlreadyUndone ? 'line-through' : ''
                         }`}
                       >
                         {r.title}
                       </h4>
-                      <p className="text-xs text-[#667085] mt-0.5">{r.detail}</p>
+
+                      {/* Structured Customer, Items & Phone Status rows */}
+                      {(custName || itemsText || phoneVal || phoneMissing) && (
+                        <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                          {custName && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F8FAF7] border border-[#E5E7EB] text-[#17211B]">
+                              <UserCheck className="w-3 h-3 text-[#166534]" />
+                              {custName}
+                            </span>
+                          )}
+                          {itemsText && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F8FAF7] border border-[#E5E7EB] text-[#17211B]">
+                              <Package className="w-3 h-3 text-[#166534]" />
+                              {itemsText}
+                            </span>
+                          )}
+                          {phoneVal ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[#15803D]">
+                              <Phone className="w-3 h-3" />
+                              ✓ {phoneVal} (PDF Ready)
+                            </span>
+                          ) : phoneMissing ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-[#B45309]">
+                              <AlertTriangle className="w-3 h-3" />
+                              No Phone Saved
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
+
+                      <p className="text-xs text-[#667085]">{r.detail}</p>
                     </div>
 
-                    {isReversibleTx && (
+                    {isReversible && (
                       <div className="pt-2 border-t border-gray-100 flex justify-end">
                         {isAlreadyUndone ? (
                           <span className="text-[11px] font-bold text-[#DC2626]">
@@ -1079,12 +1435,13 @@ export const VoiceAssistantPanel: React.FC<{
                         ) : (
                           <button
                             type="button"
-                            onClick={() => void handleRealUndoTransaction(r.reference_id!)}
+                            data-testid="instant-undo-button"
+                            onClick={() => void handleRealUndoTransaction(r.reference_id!, r.intent)}
                             disabled={reversingTxId === r.reference_id}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[#DC2626] border border-red-200 text-[11px] font-bold"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[#DC2626] border border-red-200 text-[11px] font-bold transition-colors"
                           >
                             <Undo2 className="w-3 h-3" />
-                            {reversingTxId === r.reference_id ? 'Reversing...' : 'Real Undo'}
+                            {reversingTxId === r.reference_id ? 'Reversing...' : 'Instant Undo'}
                           </button>
                         )}
                       </div>
@@ -1125,9 +1482,11 @@ export const VoiceAssistantPanel: React.FC<{
                 )}
               </button>
             </div>
-            <span className="text-xs font-bold text-[#166534] mt-1.5">
+            <span className="text-xs font-bold text-[#166534] mt-1.5 text-center">
               {uiState === 'listening'
-                ? `Listening... (Vol: ${micLevel}%)`
+                ? conversationState?.listen_mode === 'phone_number'
+                  ? `Listening Phone (${Math.min(10, livePhoneDigits.length)}/10)`
+                  : `Listening... (Vol: ${micLevel}%)`
                 : 'Mic Dabayein & Bolein'}
             </span>
 
@@ -1150,6 +1509,7 @@ export const VoiceAssistantPanel: React.FC<{
           <div className="flex-1 w-full space-y-2">
             <div className="flex flex-col sm:flex-row gap-2">
               <textarea
+                ref={inputRef}
                 id="voice-transcript-input"
                 data-testid="voice-transcript-input"
                 rows={2}
@@ -1164,56 +1524,88 @@ export const VoiceAssistantPanel: React.FC<{
                     void handleDirectSpeakAndExecute();
                   }
                 }}
-                placeholder='Bolein ya yahan likhkar Enter dabayein: "Ramesh ke khaate mein 250 rupaye chini aur dal ke likh do, Aman ne aaj 100 rupaye udhaar wapas diye, aur pyaj ka stock kam hai."'
+                placeholder={
+                  conversationState?.is_expecting_reply
+                    ? conversationState.pending_flow === 'awaiting_customer_phone'
+                      ? 'Speak or type 10-digit mobile number (e.g. 9876543210), or type "nahi hai" / "no"'
+                      : conversationState.pending_flow === 'awaiting_stock_rates'
+                      ? 'Speak or type rates for each item (e.g. "aloo 25, bhindi 65, gobi 45, dhaniya 15, tamatar 38")'
+                      : conversationState.pending_flow === 'awaiting_missing_customer'
+                      ? 'Speak or type the customer name (e.g. "Arun" or "Suhani")'
+                      : 'Speak or type the exact amount (e.g. "145 rupaye")'
+                    : dynamicPlaceholder
+                }
                 className="flex-1 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-sm text-[#17211B] placeholder:text-gray-400 focus:border-[#166534] focus:outline-none"
               />
               <div className="flex sm:flex-col gap-2 shrink-0">
                 <button
                   type="button"
+                  data-testid="voice-direct-submit-button"
                   onClick={() => void handleDirectSpeakAndExecute()}
                   disabled={!transcript.trim() || uiState === 'processing' || uiState === 'executing'}
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-extrabold shadow-sm transition-colors disabled:opacity-50"
                 >
                   <Zap className="w-4 h-4 text-[#F59E0B]" />
-                  Direct Save & Speak
+                  {conversationState?.is_expecting_reply ? 'Send Reply' : 'Direct Save & Speak'}
                 </button>
-                <button
-                  type="button"
-                  data-testid="voice-parse-button"
-                  onClick={() => void handleParseTranscript()}
-                  disabled={!transcript.trim() || uiState === 'processing' || uiState === 'executing'}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#166534] text-[#166534] hover:bg-green-50 text-xs font-bold transition-colors disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Extract Actions
-                </button>
+                {!conversationState?.is_expecting_reply && (
+                  <button
+                    type="button"
+                    data-testid="voice-parse-button"
+                    onClick={() => void handleParseTranscript()}
+                    disabled={!transcript.trim() || uiState === 'processing' || uiState === 'executing'}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#166534] text-[#166534] hover:bg-green-50 text-xs font-bold transition-colors disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Extract Actions
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Store-Aligned Sample Command Chips */}
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#667085] mb-2">
-            One-Tap Rush-Hour Command Chips ({activeShop?.category || 'Kirana Store'}):
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {(compact ? currentPresets.slice(0, 5) : currentPresets).map((preset, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => void handleDirectSpeakAndExecute(preset.command)}
-                className={`text-left px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                  idx === 0
-                    ? 'bg-[#FEF3C7] text-[#17211B] border-[#F59E0B] hover:bg-amber-200/70'
-                    : 'bg-[#F8FAF7] text-[#17211B] border-[#E5E7EB] hover:border-[#166534]'
-                }`}
-              >
-                {preset.label}
-              </button>
-            ))}
+        {/* Dynamic Shop-Aware Quick Actions (Never injects fake customer data into real accounts!) */}
+        {dynamicChips.length > 0 && (
+          <div data-testid="dynamic-voice-chips">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#667085] mb-2">
+              {activeShop?.is_demo
+                ? `Demo Quick Actions (${activeShop.category}):`
+                : `Quick Actions (${activeShop?.category || 'Your Shop'}):`}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {(compact ? dynamicChips.slice(0, 4) : dynamicChips).map((chip, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    if (chip.executeDirectly) {
+                      void handleDirectSpeakAndExecute(chip.command, false);
+                    } else {
+                      setTranscript(chip.command);
+                      transcriptRef.current = chip.command;
+                      inputRef.current?.focus();
+                      showToast(
+                        'info',
+                        'Template Filled',
+                        'Edit with your real customer/item details and press Enter or Direct Save.'
+                      );
+                    }
+                  }}
+                  className={`text-left px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                    chip.tone === 'primary'
+                      ? 'bg-[#FEF3C7] text-[#17211B] border-[#F59E0B] hover:bg-amber-200/70'
+                      : chip.tone === 'template'
+                      ? 'bg-emerald-50/70 text-[#166534] border-dashed border-[#166534] hover:bg-[#DCFCE7]'
+                      : 'bg-[#F8FAF7] text-[#17211B] border-[#E5E7EB] hover:border-[#166534]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Error State Banner */}
         {uiState === 'error' && errorMessage && (
@@ -1252,7 +1644,8 @@ export const VoiceAssistantPanel: React.FC<{
           uiState === 'needs_clarification' ||
           uiState === 'awaiting_confirmation' ||
           uiState === 'executing') &&
-          editableActions.length > 0 && (
+          editableActions.length > 0 &&
+          !conversationState?.is_expecting_reply && (
             <div data-testid="voice-preview-panel" className="space-y-4 pt-2 border-t border-[#E5E7EB]">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-[#17211B]">
@@ -1320,17 +1713,51 @@ export const VoiceAssistantPanel: React.FC<{
 
                       {!isEditing ? (
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-                          {act.customer_name && (
-                            <div className="flex items-center gap-2">
-                              <UserCheck className="w-4 h-4 text-[#166534]" />
-                              <span className="font-bold text-[#17211B]">{act.customer_name}</span>
-                            </div>
-                          )}
+                          {act.customer_name && (() => {
+                            const matchedCust = customers.find(
+                              (c) =>
+                                (act.customer_id && c.id === act.customer_id) ||
+                                c.name.toLowerCase() === act.customer_name?.toLowerCase()
+                            );
+                            const phoneStr = matchedCust?.phone || '';
+                            return (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <UserCheck className="w-4 h-4 text-[#166534]" />
+                                <span className="font-bold text-[#17211B]">{act.customer_name}</span>
+                                {phoneStr ? (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-[#15803D] border border-emerald-200">
+                                    ✓ {phoneStr}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-[#B45309] border border-amber-200">
+                                    ⚠ No Phone
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           {act.amount !== null && act.amount !== undefined && (
                             <div className="flex items-center gap-2">
-                              <IndianRupee className="w-4 h-4 text-[#166534]" />
-                              <span className="font-extrabold text-[#17211B]">
+                              <IndianRupee
+                                className={`w-4 h-4 ${
+                                  act.intent === 'repayment' ? 'text-[#15803D]' : 'text-[#166534]'
+                                }`}
+                              />
+                              <span
+                                className={`font-extrabold ${
+                                  act.intent === 'repayment'
+                                    ? 'text-[#15803D]'
+                                    : act.intent === 'credit_sale'
+                                    ? 'text-[#D97706]'
+                                    : 'text-[#17211B]'
+                                }`}
+                              >
+                                {act.intent === 'repayment'
+                                  ? '-'
+                                  : act.intent === 'credit_sale'
+                                  ? '+'
+                                  : ''}
                                 {formatINR(act.amount)}
                               </span>
                             </div>
@@ -1340,7 +1767,12 @@ export const VoiceAssistantPanel: React.FC<{
                             <div className="flex items-center gap-2">
                               <Package className="w-4 h-4 text-[#166534]" />
                               <span className="font-semibold text-[#17211B]">
-                                {act.product_name || act.items.map((it) => it.name).join(', ')}
+                                {act.product_name ||
+                                  act.items
+                                    .map((it) =>
+                                      it.quantity ? `${it.name} (${it.quantity} ${it.unit || ''})` : it.name
+                                    )
+                                    .join(', ')}
                               </span>
                             </div>
                           )}
@@ -1377,6 +1809,32 @@ export const VoiceAssistantPanel: React.FC<{
                         </div>
                       ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[#E5E7EB]">
+                          {(act.intent === 'credit_sale' || act.intent === 'repayment') && (
+                            <div>
+                              <label className="block text-xs font-semibold text-[#667085] mb-1">
+                                Entry Direction
+                              </label>
+                              <select
+                                value={act.intent}
+                                onChange={(e) => {
+                                  const nextIntent = e.target.value as 'credit_sale' | 'repayment';
+                                  handleUpdateActionField(index, {
+                                    intent: nextIntent,
+                                    payment_mode: nextIntent === 'credit_sale' ? 'khata' : 'cash',
+                                    summary_text:
+                                      nextIntent === 'repayment'
+                                        ? `Udhaar Repayment / Deduction: ${act.customer_name || '?'} -₹${formatExactNumber(act.amount || 0)}`
+                                        : `Udhaar (Credit Sale): ₹${formatExactNumber(act.amount || 0)} to ${act.customer_name || '?'}`,
+                                  });
+                                }}
+                                className="w-full rounded-xl border border-[#E5E7EB] px-3 py-2 text-xs font-semibold bg-white"
+                              >
+                                <option value="repayment">Repayment / Deduct (-₹)</option>
+                                <option value="credit_sale">Add Udhaar (+₹)</option>
+                              </select>
+                            </div>
+                          )}
+
                           {(act.intent === 'credit_sale' || act.intent === 'repayment') && (
                             <div>
                               <label className="block text-xs font-semibold text-[#667085] mb-1">
@@ -1417,7 +1875,8 @@ export const VoiceAssistantPanel: React.FC<{
                               </label>
                               <input
                                 type="number"
-                                min="1"
+                                min="0.01"
+                                step="any"
                                 value={act.amount ?? ''}
                                 onChange={(e) =>
                                   handleUpdateActionField(index, {

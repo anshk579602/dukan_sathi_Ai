@@ -11,6 +11,8 @@ import type {
   VoiceParseResponse,
   ParsedVoiceAction,
   VoiceExecuteResponse,
+  VoiceConversationState,
+  WhatsAppReceiptOutcome,
   DailyReport,
 } from '../types/index';
 
@@ -66,6 +68,10 @@ export const authApi = {
   },
   login: async (payload: { phone_or_email: string; password: string }) => {
     const { data } = await apiClient.post<AuthResponse>('/auth/login', payload);
+    return data;
+  },
+  launchDemo: async (mode: 'kirana' | 'sabzi' | 'cafe' = 'kirana') => {
+    const { data } = await apiClient.post<AuthResponse>('/auth/demo', { mode });
     return data;
   },
   logout: async () => {
@@ -281,13 +287,19 @@ export const voiceApi = {
   directExecute: async (transcript: string, language_hint = 'en-IN') => {
     const { data } = await apiClient.post<{
       status: 'executed' | 'needs_clarification';
-      parsed: VoiceParseResponse;
+      parsed: VoiceParseResponse | null;
       executed: VoiceExecuteResponse | null;
       tts_message: string;
+      conversation_state?: VoiceConversationState | null;
+      whatsapp_receipts?: WhatsAppReceiptOutcome[];
     }>('/voice/direct', {
       transcript,
       language_hint,
     });
+    return data;
+  },
+  resetSession: async () => {
+    const { data } = await apiClient.post<{ cleared: boolean }>('/voice/session/reset');
     return data;
   },
   speakAloud: async (text: string) => {
@@ -438,12 +450,14 @@ export const reportsApi = {
     balance?: number;
     notes?: string;
     stock?: number;
+    purchase_price?: number;
     selling_price?: number;
   }) => {
     const { data } = await apiClient.patch<{
       message: string;
       file_path: string;
       synced_at: string;
+      whatsapp_receipt?: WhatsAppReceiptOutcome | null;
     }>('/reports/excel-update-row', payload);
     return data;
   },
@@ -481,46 +495,86 @@ export const reportsApi = {
     current_balance: number;
     description?: string;
     receipt_id?: string;
+    receipt_filename?: string;
     caption?: string;
     open_whatsapp?: boolean;
+    copy_to_clipboard?: boolean;
+    skipNativeShare?: boolean;
   }) => {
     const response = await apiClient.post('/reports/receipt-pdf', payload, {
       responseType: 'blob',
     });
-    const safeName = (payload.customer_name || 'Customer').replace(/[^a-zA-Z0-9]/g, '_');
-    const fileName = `DukaanSathi_Receipt_${safeName}.pdf`;
-    const pdfBlob = new Blob([response.data], { type: 'application/pdf' });
 
-    // 1. Try native Web Share API with PDF file attachment if supported by device/browser
-    try {
-      const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
-      if (
-        typeof navigator !== 'undefined' &&
-        navigator.canShare &&
-        navigator.canShare({ files: [pdfFile] })
-      ) {
+    const contentDisp = String(response.headers?.['content-disposition'] || '');
+    const headerNameMatch = contentDisp.match(/filename="?([^";]+)"?/i);
+    const safeName = (payload.customer_name || 'Customer').replace(/[^a-zA-Z0-9]/g, '_');
+    const fileName =
+      headerNameMatch?.[1] ||
+      payload.receipt_filename ||
+      `DukaanSathi_Receipt_${safeName}.pdf`;
+
+    const pdfBlob =
+      response.data instanceof Blob
+        ? response.data.type === 'application/pdf'
+          ? response.data
+          : new Blob([response.data], { type: 'application/pdf' })
+        : new Blob([response.data], { type: 'application/pdf' });
+
+    if (!pdfBlob || pdfBlob.size === 0) {
+      throw new Error('Server returned an empty PDF receipt.');
+    }
+
+    const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+    const canNativeShare =
+      typeof navigator !== 'undefined' &&
+      typeof navigator.canShare === 'function' &&
+      (() => {
+        try {
+          return navigator.canShare({ files: [pdfFile] });
+        } catch {
+          return false;
+        }
+      })();
+
+    const clipboardCopied = String(response.headers?.['x-pdf-clipboard-copied'] || '') === 'true';
+    const attachmentMethod = String(response.headers?.['x-pdf-attachment-method'] || 'pdf_downloaded');
+
+    // 1. Try native Web Share API with PDF file attachment ONLY when invoked from a user gesture (!skipNativeShare)
+    if (!payload.skipNativeShare && canNativeShare && typeof navigator.share === 'function') {
+      try {
         await navigator.share({
           title: `DukaanSathi Receipt — ${payload.customer_name}`,
           text: payload.caption || `Official Receipt for ${payload.customer_name}`,
           files: [pdfFile],
         });
-        return { fileName, sharedNatively: true };
+        return {
+          fileName,
+          pdfBlob,
+          pdfFile,
+          downloaded: false,
+          sharedNatively: true,
+          canNativeShare,
+          clipboardCopied,
+          attachmentMethod,
+        };
+      } catch {
+        // Fall through to guaranteed local browser PDF download
       }
-    } catch {
-      // Fall through to download + WhatsApp open
     }
 
-    // 2. Trigger browser PDF download (and backend already copied PDF file to Windows Clipboard + opened WhatsApp chat!)
-    const url = window.URL.createObjectURL(pdfBlob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', fileName);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
+    // 2. Always trigger a real local browser PDF download (<a download="...">)
+    triggerBlobFileDownload(pdfBlob, fileName);
 
-    return { fileName, sharedNatively: false };
+    return {
+      fileName,
+      pdfBlob,
+      pdfFile,
+      downloaded: true,
+      sharedNatively: false,
+      canNativeShare,
+      clipboardCopied,
+      attachmentMethod,
+    };
   },
   downloadExcel: async () => {
     const response = await apiClient.get('/reports/export-excel', {
@@ -553,3 +607,236 @@ export const reportsApi = {
     return data;
   },
 };
+
+export function triggerBlobFileDownload(blob: Blob, fileName: string): void {
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', fileName);
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => {
+    try {
+      window.URL.revokeObjectURL(url);
+    } catch {
+      // ignore
+    }
+  }, 1500);
+}
+
+/**
+ * Uniform handler for automatic WhatsApp receipt & missing-number top alerts
+ * across Voice, Customers, Udhaar Ledger, Transactions, and Live Excel views.
+ *
+ * Guarantees:
+ *  - Missing phone -> Prominent localized top alert banner (never crashes khata update).
+ *  - Saved 10-digit phone -> ALWAYS downloads the receipt PDF locally (zero silent failures),
+ *    shows a clear visible top status banner with WhatsApp + PDF + clipboard state, and
+ *    provides immediate one-click Share PDF (Web Share API), Re-Download PDF, and
+ *    Copy PDF & Open WhatsApp actions.
+ */
+export async function handleWhatsAppReceiptOutcome(
+  outcome: WhatsAppReceiptOutcome | null | undefined,
+  callbacks: {
+    showToast: (type: 'success' | 'error' | 'warning' | 'info', title: string, message?: string) => void;
+    showTopAlert: (alert: {
+      type: 'warning' | 'error' | 'info' | 'success';
+      title: string;
+      message: string;
+      customerId?: string | null;
+      customerName?: string | null;
+      actions?: {
+        label: string;
+        onClick: () => void;
+        variant?: 'primary' | 'secondary';
+        testId?: string;
+      }[];
+      durationMs?: number;
+    }) => void;
+    dismissTopAlert?: () => void;
+  },
+  options?: { triggerBrowserPdfDownload?: boolean }
+): Promise<void> {
+  if (!outcome) return;
+
+  if (outcome.status === 'missing_phone') {
+    callbacks.showTopAlert({
+      type: 'warning',
+      title: outcome.alert_title || `Mobile Number Not Saved — ${outcome.customer_name}`,
+      message:
+        outcome.alert_message ||
+        `${outcome.customer_name} ka mobile number save nahi hai, isliye WhatsApp receipt nahi bheji ja saki.`,
+      customerId: outcome.customer_id,
+      customerName: outcome.customer_name,
+    });
+    return;
+  }
+
+  if (outcome.status !== 'triggered') return;
+
+  callbacks.dismissTopAlert?.();
+  const baseFileName = outcome.receipt_filename || `DukaanSathi_Receipt_${outcome.customer_name}.pdf`;
+  const delivery = outcome.delivery_status || outcome.attachment_method || 'pdf_downloaded';
+  const isCloudSent = delivery === 'whatsapp_cloud_api';
+  let isClipboardReady = Boolean(outcome.clipboard_copied || delivery === 'attached_to_clipboard');
+
+  const pdfPayload = {
+    customer_name: outcome.customer_name,
+    customer_phone: outcome.customer_phone || '',
+    receipt_type: 'Official Digital Khata Receipt',
+    amount: outcome.amount,
+    total_credit: outcome.total_credit,
+    total_repaid: outcome.total_repaid,
+    current_balance: outcome.current_balance,
+    description: outcome.description || undefined,
+    receipt_id: outcome.receipt_id || undefined,
+    receipt_filename: baseFileName,
+    caption: outcome.message || undefined,
+    open_whatsapp: false,
+    ...(!isCloudSent && !isClipboardReady ? { copy_to_clipboard: true } : {}),
+    skipNativeShare: true,
+  };
+
+  const shouldDownload =
+    options?.triggerBrowserPdfDownload !== false &&
+    typeof reportsApi.sendWhatsAppReceiptDocument === 'function';
+
+  let downloadedFileName = baseFileName;
+  let downloadedBlob: Blob | null = null;
+  let downloadedFile: File | null = null;
+  let canNativeShare = false;
+
+  if (shouldDownload) {
+    try {
+      const dlRes = await reportsApi.sendWhatsAppReceiptDocument(pdfPayload);
+      downloadedFileName = dlRes.fileName || baseFileName;
+      downloadedBlob = dlRes.pdfBlob || null;
+      downloadedFile = dlRes.pdfFile || null;
+      canNativeShare = Boolean(dlRes.canNativeShare);
+      if (dlRes.clipboardCopied) {
+        isClipboardReady = true;
+      }
+    } catch (err) {
+      const errMsg = extractErrorMessage(err);
+      callbacks.showToast(
+        'error',
+        `PDF Receipt Download Failed (${outcome.customer_name})`,
+        `WhatsApp text was prepared, but downloading ${baseFileName} failed: ${errMsg}`
+      );
+      callbacks.showTopAlert({
+        type: 'error',
+        title: `PDF Receipt Download Failed — ${outcome.customer_name}`,
+        message: `WhatsApp message was prepared for ${outcome.customer_phone || 'customer'}, but ${baseFileName} could not be downloaded (${errMsg}). Click Retry below.`,
+        customerId: outcome.customer_id,
+        customerName: outcome.customer_name,
+        actions: [
+          {
+            label: 'Retry Download PDF',
+            variant: 'primary',
+            testId: 'receipt-retry-download-btn',
+            onClick: () => {
+              void handleWhatsAppReceiptOutcome(outcome, callbacks, { triggerBrowserPdfDownload: true });
+            },
+          },
+        ],
+      });
+      return;
+    }
+  }
+
+  const bannerTitle = isCloudSent
+    ? `WhatsApp PDF Sent & Downloaded — ${outcome.customer_name}`
+    : isClipboardReady
+    ? `WhatsApp Ready + PDF Downloaded & Copied — ${outcome.customer_name}`
+    : `WhatsApp Ready + PDF Downloaded — ${outcome.customer_name}`;
+
+  const bannerMessage = isCloudSent
+    ? `PDF receipt (${downloadedFileName}) was delivered via WhatsApp Cloud API to +91 ${outcome.customer_phone} and saved to your downloads.`
+    : isClipboardReady
+    ? `WhatsApp opened for +91 ${outcome.customer_phone}. ${downloadedFileName} is downloaded locally AND copied to your clipboard — press Ctrl+V in WhatsApp to attach!`
+    : `WhatsApp prepared for +91 ${outcome.customer_phone}. ${downloadedFileName} is downloaded locally — attach it in WhatsApp or use Share PDF below.`;
+
+  const bannerActions: {
+    label: string;
+    onClick: () => void;
+    variant?: 'primary' | 'secondary';
+    testId?: string;
+  }[] = [];
+
+  if (canNativeShare && downloadedFile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    const fileToShare = downloadedFile;
+    bannerActions.push({
+      label: 'Share PDF',
+      variant: 'primary',
+      testId: 'receipt-web-share-btn',
+      onClick: () => {
+        void navigator
+          .share({
+            title: `DukaanSathi Receipt — ${outcome.customer_name}`,
+            text: outcome.message || `Official Receipt for ${outcome.customer_name}`,
+            files: [fileToShare],
+          })
+          .catch((shareErr) => {
+            if ((shareErr as Error)?.name !== 'AbortError') {
+              callbacks.showToast('warning', 'Native Share Unavailable', 'Attach the downloaded PDF file in WhatsApp.');
+            }
+          });
+      },
+    });
+  }
+
+  bannerActions.push({
+    label: 'Download PDF',
+    variant: bannerActions.length === 0 ? 'primary' : 'secondary',
+    testId: 'receipt-redownload-btn',
+    onClick: () => {
+      if (downloadedBlob) {
+        triggerBlobFileDownload(downloadedBlob, downloadedFileName);
+        callbacks.showToast('success', 'PDF Downloaded', `Saved ${downloadedFileName}`);
+      } else {
+        void reportsApi.sendWhatsAppReceiptDocument(pdfPayload).catch((err) => {
+          callbacks.showToast('error', 'PDF Download Failed', extractErrorMessage(err));
+        });
+      }
+    },
+  });
+
+  if (!isCloudSent) {
+    bannerActions.push({
+      label: 'Copy PDF & Open WhatsApp',
+      variant: 'secondary',
+      testId: 'receipt-copy-open-whatsapp-btn',
+      onClick: () => {
+        void reportsApi
+          .sendWhatsAppReceiptDocument({ ...pdfPayload, open_whatsapp: true, skipNativeShare: true })
+          .then((res) => {
+            callbacks.showToast(
+              'success',
+              res.clipboardCopied ? 'PDF Copied to Clipboard!' : 'WhatsApp Opened',
+              res.clipboardCopied
+                ? `Press Ctrl+V inside WhatsApp chat for ${outcome.customer_name} to attach ${res.fileName}.`
+                : `Attach ${res.fileName} from your Downloads folder.`
+            );
+          })
+          .catch(() => {
+            if (outcome.whatsapp_url) {
+              window.open(outcome.whatsapp_url, '_blank', 'noopener,noreferrer');
+            }
+          });
+      },
+    });
+  }
+
+  callbacks.showToast('success', bannerTitle, bannerMessage);
+  callbacks.showTopAlert({
+    type: 'success',
+    title: bannerTitle,
+    message: bannerMessage,
+    customerId: outcome.customer_id,
+    customerName: outcome.customer_name,
+    actions: bannerActions,
+    durationMs: 15000,
+  });
+}

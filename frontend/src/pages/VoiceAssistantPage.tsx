@@ -1,9 +1,10 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Mic, History, CheckCircle2, Clock, Sparkles } from 'lucide-react';
+import { Mic, History, CheckCircle2, Clock } from 'lucide-react';
 import { voiceApi } from '../services/api';
 import { PageHeader, formatDateTime, EmptyState } from '../components/ui/CommonUI';
 import { VoiceAssistantPanel } from '../components/voice/VoiceAssistantPanel';
+import { DynamicVoiceGuide } from '../components/voice/DynamicVoiceGuide';
 
 export const VoiceAssistantPage: React.FC = () => {
   const { data: history = [], isLoading } = useQuery({
@@ -15,46 +16,14 @@ export const VoiceAssistantPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Voice Assistant Studio"
-        subtitle="Speak naturally in Hindi, Hinglish, or English — update multiple business records in one go"
+        subtitle="Speak naturally in Hindi, Hinglish, or English — update multiple business records & complete multi-turn flows hands-free"
         badge="CORE USP"
       />
 
       <VoiceAssistantPanel />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white rounded-2xl border border-[#E5E7EB] p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-[#F59E0B]" />
-            <h3 className="text-base font-bold text-[#17211B]">Supported Command Guide</h3>
-          </div>
-          <p className="text-xs text-[#667085] leading-relaxed">
-            DukaanSathi AI parses compound shopkeeper commands into validated independent actions:
-          </p>
-          <ul className="space-y-2.5 text-xs text-[#17211B]">
-            <li className="p-2.5 rounded-xl bg-[#F8FAF7] border border-[#E5E7EB]">
-              <strong className="text-[#166534] block">Multi-Action (3-in-1):</strong>
-              &ldquo;Ramesh ke khaate mein 250 rupaye chini aur dal ke likh do, Aman ne aaj 100
-              rupaye udhaar wapas diye, aur pyaj ka stock kam hai.&rdquo;
-            </li>
-            <li className="p-2.5 rounded-xl bg-[#F8FAF7] border border-[#E5E7EB]">
-              <strong className="text-[#166534] block">Credit Sale (Udhaar):</strong>
-              &ldquo;Ramesh ko 250 rupaye ka samaan udhaar diya.&rdquo;
-            </li>
-            <li className="p-2.5 rounded-xl bg-[#F8FAF7] border border-[#E5E7EB]">
-              <strong className="text-[#166534] block">Udhaar Repayment:</strong>
-              &ldquo;Aman ne 100 rupaye wapas diye.&rdquo;
-            </li>
-            <li className="p-2.5 rounded-xl bg-[#F8FAF7] border border-[#E5E7EB]">
-              <strong className="text-[#166534] block">Stock Count & Alert:</strong>
-              &ldquo;Pyaj ka stock 5 kilo hai.&rdquo; / &ldquo;Milk ka stock kam hai.&rdquo;
-            </li>
-            <li className="p-2.5 rounded-xl bg-[#F8FAF7] border border-[#E5E7EB]">
-              <strong className="text-[#166534] block">Queries & Reminders:</strong>
-              &ldquo;Aaj kitni sale hui?&rdquo; / &ldquo;Ramesh ko payment reminder bhejne ke liye
-              message draft karo.&rdquo;
-            </li>
-          </ul>
-        </div>
+        <DynamicVoiceGuide />
 
         <div className="lg:col-span-2 bg-white rounded-2xl border border-[#E5E7EB] p-5">
           <div className="flex items-center justify-between mb-4">
@@ -71,7 +40,7 @@ export const VoiceAssistantPage: React.FC = () => {
             <EmptyState
               icon={<Mic className="w-6 h-6" />}
               title="No voice commands recorded yet"
-              description="Try speaking or clicking one of the sample Hindi/Hinglish voice commands above."
+              description="Tap the microphone or type a natural command in Hindi, Hinglish, or English above."
             />
           ) : (
             <div className="divide-y divide-[#E5E7EB]">

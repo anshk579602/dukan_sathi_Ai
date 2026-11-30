@@ -492,29 +492,30 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Hackathon Demo Dataset Loader */}
-      <div className="bg-white rounded-2xl border border-[#E5E7EB] p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#F59E0B]" />
-            <h4 className="text-sm font-bold text-[#17211B]">
-              Hackathon Sample Dataset (Development / Demo Mode)
-            </h4>
+      {/* Hackathon Demo Dataset Loader — Strictly Demo Account Only */}
+      {activeShop?.is_demo && (
+        <div className="bg-white rounded-2xl border border-[#E5E7EB] p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#F59E0B]" />
+              <h4 className="text-sm font-bold text-[#17211B]">
+                Demo Account Sample Dataset
+              </h4>
+            </div>
+            <p className="text-xs text-[#667085]">
+              Reload sample demo customers and stock inside this Demo Account.
+            </p>
           </div>
-          <p className="text-xs text-[#667085]">
-            If your shop is currently empty, click here to add Ramesh, Aman, Chini, Toor Dal, and
-            Pyaj so you can demonstrate the multi-action voice command immediately.
-          </p>
+          <button
+            type="button"
+            onClick={() => seedDemoMutation.mutate()}
+            disabled={seedDemoMutation.isPending}
+            className="px-4 py-2.5 rounded-xl bg-[#FEF3C7] border border-[#F59E0B] text-[#17211B] text-xs font-bold shrink-0 hover:bg-amber-200/70"
+          >
+            {seedDemoMutation.isPending ? 'Loading...' : 'Load Demo Customers & Stock'}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => seedDemoMutation.mutate()}
-          disabled={seedDemoMutation.isPending}
-          className="px-4 py-2.5 rounded-xl bg-[#FEF3C7] border border-[#F59E0B] text-[#17211B] text-xs font-bold shrink-0 hover:bg-amber-200/70"
-        >
-          {seedDemoMutation.isPending ? 'Loading...' : 'Load Demo Customers & Stock'}
-        </button>
-      </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-[#E5E7EB] p-5 flex items-center gap-3 text-xs text-[#667085]">
         <ShieldCheck className="w-5 h-5 text-[#166534] shrink-0" />

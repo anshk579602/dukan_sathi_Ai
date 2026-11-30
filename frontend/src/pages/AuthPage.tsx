@@ -20,7 +20,6 @@ const registerSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters'),
   shop_name: z.string().min(2, 'Enter your shop name'),
   shop_category: z.string().min(2, 'Select shop category'),
-  seed_demo_data: z.boolean().default(true),
 });
 
 type LoginFormValues = z.infer<typeof loginSchema>;
@@ -47,9 +46,8 @@ export const AuthPage: React.FC = () => {
       phone: '',
       email: '',
       password: '',
-      shop_name: 'Apna Kirana & Provision Store',
+      shop_name: '',
       shop_category: 'Kirana & General Store',
-      seed_demo_data: true,
     },
   });
 
@@ -72,12 +70,13 @@ export const AuthPage: React.FC = () => {
       const res = await authApi.register({
         ...values,
         email: values.email || undefined,
+        seed_demo_data: false,
       });
       setSession(res.access_token, res.user);
       showToast(
         'success',
-        'DukaanSathi Ready!',
-        `Welcome ${res.user.full_name}! Your shop "${res.user.active_shop?.name}" is active.`
+        'Fresh Shop Ready!',
+        `Welcome ${res.user.full_name}! Your shop "${res.user.active_shop?.name}" is ready with a clean slate.`
       );
     } catch (err) {
       showToast('error', 'Registration Failed', extractErrorMessage(err));
@@ -88,21 +87,13 @@ export const AuthPage: React.FC = () => {
 
   const handleInstantDemoLaunch = async () => {
     setSubmitting(true);
-    const randomPhone = `98${Math.floor(10000000 + Math.random() * 89999999)}`;
     try {
-      const res = await authApi.register({
-        full_name: 'Rajesh Kumar (Demo Shopkeeper)',
-        phone: randomPhone,
-        password: 'DemoPassword123',
-        shop_name: 'Laxmi Kirana & General Store',
-        shop_category: 'Kirana & General Store',
-        seed_demo_data: true,
-      });
+      const res = await authApi.launchDemo('kirana');
       setSession(res.access_token, res.user);
       showToast(
         'success',
-        'Live Hackathon Demo Ready!',
-        'Ramesh, Aman, Chini, Dal & Pyaj pre-loaded. Try the 3-in-1 voice command!'
+        'Demo Account Ready!',
+        'Sample demo data loaded exclusively in this Demo Account.'
       );
     } catch (err) {
       showToast('error', 'Demo Launch Error', extractErrorMessage(err));
@@ -290,7 +281,7 @@ export const AuthPage: React.FC = () => {
                   <input
                     type="text"
                     {...registerForm.register('shop_name')}
-                    placeholder="e.g. Sharma Kirana Store"
+                    placeholder="e.g. Moonlight Cafe / Fresh Sabzi / Sharma Kirana"
                     className="w-full rounded-xl border border-[#E5E7EB] pl-10 pr-3.5 py-2.5 text-sm focus:border-[#166534] focus:outline-none"
                   />
                 </div>
@@ -311,23 +302,17 @@ export const AuthPage: React.FC = () => {
                 >
                   <option value="Kirana & General Store">Kirana & General Store</option>
                   <option value="Fruits & Vegetable Vendor">Fruits & Vegetable Vendor</option>
-                  <option value="Dairy & Milk Parlour">Dairy & Milk Parlour</option>
                   <option value="Tea Stall & Cafe">Tea Stall & Cafe</option>
+                  <option value="Dairy & Milk Parlour">Dairy & Milk Parlour</option>
                   <option value="Medical & Chemist">Medical & Chemist</option>
+                  <option value="Retail Shop & General">Retail Shop & General</option>
                 </select>
               </div>
 
-              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F8FAF7] border border-[#E5E7EB] cursor-pointer">
-                <input
-                  type="checkbox"
-                  {...registerForm.register('seed_demo_data')}
-                  className="mt-0.5 rounded text-[#166534] focus:ring-[#166534]"
-                />
-                <span className="text-xs text-[#17211B]">
-                  <strong>Pre-load Demo Customers & Stock:</strong> Adds Ramesh, Aman, Chini, Dal,
-                  and Pyaj so you can immediately test voice commands.
-                </span>
-              </label>
+              <div className="p-3 rounded-xl bg-[#DCFCE7]/50 border border-green-200 text-xs text-[#166534]">
+                <strong>Clean Fresh Start:</strong> New shop accounts start completely empty (0
+                customers, 0 stock, 0 udhaar) and stay strictly private to your shop.
+              </div>
 
               <button
                 type="submit"

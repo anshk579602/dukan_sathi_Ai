@@ -301,8 +301,8 @@ export const InventoryPage: React.FC = () => {
       ) : products.length === 0 ? (
         <EmptyState
           icon={<Package className="w-6 h-6" />}
-          title="No products found"
-          description="Add products or switch store modes to load sample inventory."
+          title="No products in inventory yet"
+          description="Add your first product manually or speak a bulk stock list via Voice Copilot — rates will be asked automatically."
           action={
             <button
               type="button"

@@ -6,6 +6,7 @@ import {
   customersApi,
   inventoryApi,
   extractErrorMessage,
+  handleWhatsAppReceiptOutcome,
 } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import {
@@ -20,7 +21,7 @@ import {
 
 export const TransactionsPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const { showToast } = useToast();
+  const { showToast, showTopAlert, dismissTopAlert } = useToast();
 
   const [isNewSaleOpen, setIsNewSaleOpen] = useState(false);
   const [txType, setTxType] = useState<'cash_sale' | 'credit_sale' | 'purchase'>('cash_sale');
@@ -84,8 +85,13 @@ export const TransactionsPage: React.FC = () => {
           })),
         idempotency_key: `sale-${Date.now()}`,
       }),
-    onSuccess: () => {
+    onSuccess: (tx) => {
       showToast('success', 'Transaction Saved', 'Sales, ledger & inventory updated.');
+      handleWhatsAppReceiptOutcome(
+        tx.whatsapp_receipt,
+        { showToast, showTopAlert, dismissTopAlert },
+        { triggerBrowserPdfDownload: true }
+      );
       setIsNewSaleOpen(false);
       setAmount('');
       setDescription('');

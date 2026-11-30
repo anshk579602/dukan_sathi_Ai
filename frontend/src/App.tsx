@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { BrandLogo } from './components/ui/CommonUI';
+import { IntroSplash } from './components/ui/IntroSplash';
 import { AppLayout } from './components/layout/AppLayout';
 import { AuthPage } from './pages/AuthPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -16,30 +17,25 @@ import { ReportsPage, SettingsPage } from './pages/ReportsAndSettingsPages';
 
 export const App: React.FC = () => {
   const { user, isLoading } = useAuth();
+  const [showSplash, setShowSplash] = useState(true);
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#F8FAF7] flex items-center justify-center">
-        <div className="text-center space-y-4 animate-fade-up">
-          <div className="flex justify-center">
-            <BrandLogo size="xl" animated showRipple />
-          </div>
-          <div>
-            <p className="text-base font-extrabold text-[#17211B]">DukaanSathi AI</p>
-            <p className="text-xs font-medium text-[#667085] mt-0.5">
-              Bolkar hisaab, bina rukawat dukaan...
-            </p>
-          </div>
+  const mainContent = isLoading ? (
+    <div className="min-h-screen bg-[#F8FAF7] flex items-center justify-center">
+      <div className="text-center space-y-4 animate-fade-up">
+        <div className="flex justify-center">
+          <BrandLogo size="xl" animated showRipple />
+        </div>
+        <div>
+          <p className="text-base font-extrabold text-[#17211B]">DukaanSathi AI</p>
+          <p className="text-xs font-medium text-[#667085] mt-0.5">
+            Bolkar hisaab, bina rukawat dukaan...
+          </p>
         </div>
       </div>
-    );
-  }
-
-  if (!user) {
-    return <AuthPage />;
-  }
-
-  return (
+    </div>
+  ) : !user ? (
+    <AuthPage />
+  ) : (
     <Routes>
       <Route element={<AppLayout />}>
         <Route path="/" element={<DashboardPage />} />
@@ -55,6 +51,13 @@ export const App: React.FC = () => {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+  );
+
+  return (
+    <>
+      {showSplash && <IntroSplash onComplete={() => setShowSplash(false)} />}
+      {mainContent}
+    </>
   );
 };
 

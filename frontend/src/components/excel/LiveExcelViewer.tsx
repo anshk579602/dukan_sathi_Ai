@@ -11,7 +11,7 @@ import {
   Save,
   X,
 } from 'lucide-react';
-import { reportsApi, extractErrorMessage } from '../../services/api';
+import { reportsApi, extractErrorMessage, handleWhatsAppReceiptOutcome } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 
 const SHEET_DISPLAY_NAMES: Record<string, string> = {
@@ -24,7 +24,7 @@ const SHEET_DISPLAY_NAMES: Record<string, string> = {
 };
 
 export const LiveExcelViewer: React.FC = () => {
-  const { showToast } = useToast();
+  const { showToast, showTopAlert, dismissTopAlert } = useToast();
   const queryClient = useQueryClient();
   const [activeSheet, setActiveSheet] = useState<string>('Customers_Khata');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -38,6 +38,7 @@ export const LiveExcelViewer: React.FC = () => {
     balance: string;
     notes: string;
     stock: string;
+    purchase_price: string;
     selling_price: string;
   }>({
     name: '',
@@ -45,6 +46,7 @@ export const LiveExcelViewer: React.FC = () => {
     balance: '',
     notes: '',
     stock: '',
+    purchase_price: '',
     selling_price: '',
   });
 
@@ -67,10 +69,16 @@ export const LiveExcelViewer: React.FC = () => {
       balance?: number;
       notes?: string;
       stock?: number;
+      purchase_price?: number;
       selling_price?: number;
     }) => reportsApi.updateExcelRow(payload),
     onSuccess: (res) => {
       showToast('success', 'Excel Row Updated In-Place!', res.message);
+      handleWhatsAppReceiptOutcome(
+        res.whatsapp_receipt,
+        { showToast, showTopAlert, dismissTopAlert },
+        { triggerBrowserPdfDownload: true }
+      );
       setEditingRowId(null);
       void refetch();
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
@@ -132,6 +140,7 @@ export const LiveExcelViewer: React.FC = () => {
         balance: String(row[3] ?? '0'),
         notes: String(row[8] ?? ''),
         stock: '',
+        purchase_price: '',
         selling_price: '',
       });
     } else if (currentSheetKey === 'Inventory_Stock') {
@@ -141,6 +150,7 @@ export const LiveExcelViewer: React.FC = () => {
         balance: '',
         notes: '',
         stock: String(row[5] ?? '0'),
+        purchase_price: String(row[7] ?? '0'),
         selling_price: String(row[8] ?? '0'),
       });
     }
@@ -162,6 +172,7 @@ export const LiveExcelViewer: React.FC = () => {
         id: rowId,
         name: editValues.name,
         stock: Number(editValues.stock || 0),
+        purchase_price: Number(editValues.purchase_price || 0),
         selling_price: Number(editValues.selling_price || 0),
       });
     }
@@ -418,6 +429,23 @@ export const LiveExcelViewer: React.FC = () => {
                                   value={editValues.stock}
                                   onChange={(e) =>
                                     setEditValues({ ...editValues, stock: e.target.value })
+                                  }
+                                  className="w-20 rounded border border-[#166534] px-2 py-1 text-xs font-bold bg-white"
+                                />
+                              </td>
+                            );
+                          }
+                          if (cIdx === 7) {
+                            return (
+                              <td key={cIdx} className="py-1.5 px-2 border-r border-gray-200">
+                                <input
+                                  type="number"
+                                  value={editValues.purchase_price}
+                                  onChange={(e) =>
+                                    setEditValues({
+                                      ...editValues,
+                                      purchase_price: e.target.value,
+                                    })
                                   }
                                   className="w-20 rounded border border-[#166534] px-2 py-1 text-xs font-bold bg-white"
                                 />

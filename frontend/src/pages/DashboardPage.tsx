@@ -4,6 +4,7 @@ import { Mic, History, CheckCircle2, Clock } from 'lucide-react';
 import { voiceApi } from '../services/api';
 import { PageHeader, formatDateTime, EmptyState } from '../components/ui/CommonUI';
 import { VoiceAssistantPanel } from '../components/voice/VoiceAssistantPanel';
+import { DynamicVoiceGuide } from '../components/voice/DynamicVoiceGuide';
 
 export const DashboardPage: React.FC = () => {
   const { data: history = [], isLoading } = useQuery({
@@ -15,40 +16,16 @@ export const DashboardPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Voice Copilot Studio (बोलकर हिसाब)"
-        subtitle="Speak naturally while weighing goods or serving customers — multi-action commands split automatically"
+        subtitle="Speak naturally while weighing goods or serving customers — multi-action & conversational commands work automatically"
         badge="VOICE-FIRST"
       />
 
-      {/* Dedicated Voice-First Capture & Live Parsed Action Card */}
+      {/* Dedicated Voice-First Capture & Multi-Turn Conversational Panel */}
       <VoiceAssistantPanel />
 
-      {/* Voice Capabilities Guide + Recent Voice Commands Log */}
+      {/* Dynamic Shop-Aware Voice Guide + Recent Voice Commands Log */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white rounded-2xl border border-[#E5E7EB] p-5 space-y-3">
-          <h3 className="text-sm font-extrabold text-[#17211B] uppercase tracking-wider">
-            All Voice Commands You Can Speak
-          </h3>
-          <div className="grid grid-cols-1 gap-2 text-xs">
-            {[
-              ['1. Add Udhaar', '"Ramesh ko 250 rupaye chini udhaar diya"'],
-              ['2. Repayment', '"Aman ne 100 rupaye upi se wapas diye"'],
-              ['3. Voice PDF Receipt', '"Ramesh ko whatsapp par receipt bhejo"'],
-              ['4. Voice Open Excel', '"Excel file kholo" / "Open Excel"'],
-              ['5. Voice Real Undo', '"Pichli entry undo karo"'],
-              ['6. Restock & Low Stock', '"Chini 10 kilo aaya" / "Kaunsa maal kam hai?"'],
-              ['7. Balance & Hisaab', '"Ramesh ka udhaar kitna?" / "Aaj kitni sale hui?"'],
-              ['8. Switch Store Mode', '"Sabzi shop mode" / "Small cafe mode"'],
-            ].map(([title, desc]) => (
-              <div
-                key={title}
-                className="p-2.5 rounded-xl bg-[#F8FAF7] border border-[#E5E7EB] flex items-center justify-between gap-2"
-              >
-                <strong className="text-[#166534]">{title}</strong>
-                <span className="text-[#667085] text-right">{desc}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <DynamicVoiceGuide />
 
         <div className="lg:col-span-2 bg-white rounded-2xl border border-[#E5E7EB] p-5">
           <div className="flex items-center justify-between mb-4">
@@ -65,7 +42,7 @@ export const DashboardPage: React.FC = () => {
             <EmptyState
               icon={<Mic className="w-6 h-6" />}
               title="No voice commands recorded yet"
-              description="Tap the microphone or click any sample command chip above to start."
+              description="Tap the microphone above or type a natural command in Hindi, Hinglish, or English to start."
             />
           ) : (
             <div className="divide-y divide-[#E5E7EB] max-h-96 overflow-y-auto">

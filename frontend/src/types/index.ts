@@ -28,6 +28,39 @@ export interface AuthResponse {
   user: User;
 }
 
+export interface WhatsAppReceiptOutcome {
+  status: 'triggered' | 'missing_phone' | 'skipped';
+  customer_id?: string | null;
+  customer_name: string;
+  customer_phone?: string | null;
+  whatsapp_url?: string | null;
+  receipt_pdf_path?: string | null;
+  receipt_pdf_url?: string | null;
+  receipt_filename?: string | null;
+  pdf_generated?: boolean;
+  pdf_size_bytes?: number;
+  clipboard_copied?: boolean;
+  pdf_attached?: boolean;
+  delivery_status?:
+    | 'whatsapp_cloud_api'
+    | 'attached_to_clipboard'
+    | 'pdf_downloaded'
+    | 'share_ready'
+    | 'missing_phone'
+    | 'pdf_error';
+  attachment_method?: string | null;
+  message?: string | null;
+  amount: number;
+  total_credit: number;
+  total_repaid: number;
+  current_balance: number;
+  description?: string | null;
+  receipt_id?: string | null;
+  language: string;
+  alert_title?: string | null;
+  alert_message?: string | null;
+}
+
 export interface Customer {
   id: string;
   shop_id: string;
@@ -43,6 +76,7 @@ export interface Customer {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  whatsapp_receipt?: WhatsAppReceiptOutcome | null;
 }
 
 export type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock' | 'flagged_low';
@@ -112,6 +146,7 @@ export interface Transaction {
   customer_balance_after?: number | null;
   items: TransactionItem[];
   created_at: string;
+  whatsapp_receipt?: WhatsAppReceiptOutcome | null;
 }
 
 export interface Expense {
@@ -145,6 +180,10 @@ export type VoiceIntent =
   | 'repayment'
   | 'low_stock_alert'
   | 'stock_update'
+  | 'bulk_stock_add'
+  | 'update_stock_rates'
+  | 'create_customer'
+  | 'update_customer_phone'
   | 'expense'
   | 'query_sales'
   | 'query_customer_udhaar'
@@ -162,6 +201,18 @@ export interface VoiceItemEntity {
   product_id?: string | null;
   quantity?: number | null;
   unit?: string | null;
+  purchase_price?: number | null;
+  selling_price?: number | null;
+}
+
+export interface VoiceConversationState {
+  is_expecting_reply: boolean;
+  pending_flow: 'awaiting_stock_rates' | 'awaiting_customer_phone' | 'awaiting_missing_amount' | 'awaiting_missing_customer' | null;
+  listen_mode: 'normal' | 'phone_number' | 'bulk_rates';
+  detected_language: string;
+  prompt_text?: string | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  pending_context: Record<string, any>;
 }
 
 export interface CandidateMatch {
@@ -217,6 +268,7 @@ export interface ExecutedActionResult {
   draft_message?: string | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   client_action?: Record<string, any> | null;
+  whatsapp_receipt?: WhatsAppReceiptOutcome | null;
 }
 
 export interface VoiceExecuteResponse {
@@ -225,6 +277,7 @@ export interface VoiceExecuteResponse {
   executed_count: number;
   results: ExecutedActionResult[];
   summary_message: string;
+  whatsapp_receipts?: WhatsAppReceiptOutcome[];
 }
 
 export interface DailyReport {

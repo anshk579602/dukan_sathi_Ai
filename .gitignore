@@ -99,6 +99,9 @@ coverage/
 .yarn-integrity
 .pnpm-store
 
+# Local Duplicate Runtime Bundle (nested clone with .venv / node_modules / live DB)
+dukan-sathi/
+
 # OS & Editor Metadata
 .DS_Store
 Thumbs.db

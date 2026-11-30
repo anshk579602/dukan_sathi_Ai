@@ -60,6 +60,31 @@ function checkPortAlive(port, checkPath = '/') {
   });
 }
 
+function checkBackendVersion(port = 8000) {
+  return new Promise((resolve) => {
+    const req = http.get(
+      { hostname: '127.0.0.1', port, path: '/health', timeout: 1500 },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => {
+          try {
+            const data = JSON.parse(body);
+            resolve({ alive: true, nlpVersion: data?.nlp_version || null });
+          } catch {
+            resolve({ alive: true, nlpVersion: null });
+          }
+        });
+      }
+    );
+    req.on('error', () => resolve({ alive: false, nlpVersion: null }));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ alive: false, nlpVersion: null });
+    });
+  });
+}
+
 async function main() {
   console.log('\n======================================================');
   console.log('  DukaanSathi AI — Full-Stack Application Launcher');
@@ -71,14 +96,21 @@ async function main() {
   const children = [];
 
   // 1. Check / Start Backend on port 8000
-  const backendAlive = await checkPortAlive(8000, '/health');
+  const backendStatus = await checkBackendVersion(8000);
+  const backendAlive = backendStatus.alive;
   if (backendAlive) {
     console.log('✓ Backend API is already running at:  http://127.0.0.1:8000');
+    if (backendStatus.nlpVersion !== '2026-11-29-deduction-v2') {
+      console.warn(
+        '\n⚠ WARNING: Port 8000 is running an OLD backend process without the latest fixes!\n' +
+        '  Stop the existing process on port 8000 and re-run this launcher so deductions & WhatsApp PDF work cleanly.\n'
+      );
+    }
   } else {
     console.log('→ Starting FastAPI Backend Server on http://127.0.0.1:8000 ...');
     const backendProc = spawn(
       pythonExe,
-      ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000'],
+      ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000', '--reload', '--reload-dir', 'app'],
       { cwd: BACKEND_DIR, stdio: 'inherit' }
     );
     backendProc.on('error', (err) => {

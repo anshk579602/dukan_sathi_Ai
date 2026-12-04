@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -8,7 +8,7 @@ const __filename = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.dirname(__filename);
 const PRIMARY_WORKSPACE = 'C:\\Users\\Ansh\\OneDrive\\Desktop\\shopkeeper_helper';
 
-const BACKEND_DIR = fs.existsSync(path.join(ROOT_DIR, 'backend', '.venv', 'Scripts', 'python.exe'))
+const BACKEND_DIR = fs.existsSync(path.join(ROOT_DIR, 'backend', 'app', 'main.py'))
   ? path.join(ROOT_DIR, 'backend')
   : path.join(PRIMARY_WORKSPACE, 'backend');
 
@@ -16,18 +16,90 @@ const FRONTEND_DIR = fs.existsSync(path.join(ROOT_DIR, 'frontend', 'node_modules
   ? path.join(ROOT_DIR, 'frontend')
   : path.join(PRIMARY_WORKSPACE, 'frontend');
 
-function resolvePythonExecutable() {
-  const candidates = [
-    path.join(BACKEND_DIR, '.venv', 'Scripts', 'python.exe'),
-    path.join(PRIMARY_WORKSPACE, 'backend', '.venv', 'Scripts', 'python.exe'),
-    path.join(process.env.APPDATA || '', 'uv', 'python', 'cpython-3.13-windows-x86_64-none', 'python.exe'),
-  ];
-  for (const candidate of candidates) {
-    if (candidate && fs.existsSync(candidate)) {
-      return candidate;
+function readPyvenvHome(venvDir) {
+  const cfgPath = path.join(venvDir, 'pyvenv.cfg');
+  if (!fs.existsSync(cfgPath)) return null;
+  try {
+    const content = fs.readFileSync(cfgPath, 'utf8');
+    const match = content.match(/^\s*home\s*=\s*(.+)\s*$/m);
+    return match ? match[1].trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildBackendEnv(venvDir) {
+  const sitePackages = path.join(venvDir, 'Lib', 'site-packages');
+  const pythonPaths = [BACKEND_DIR];
+  if (fs.existsSync(sitePackages)) {
+    pythonPaths.push(sitePackages);
+  }
+  if (process.env.PYTHONPATH) {
+    pythonPaths.push(process.env.PYTHONPATH);
+  }
+  return {
+    ...process.env,
+    VIRTUAL_ENV: venvDir,
+    PYTHONPATH: pythonPaths.join(path.delimiter),
+  };
+}
+
+function canRunPython(candidate, env) {
+  try {
+    const res = spawnSync(candidate, ['-c', 'import uvicorn, fastapi'], {
+      cwd: BACKEND_DIR,
+      env,
+      stdio: 'ignore',
+      timeout: 8000,
+    });
+    return !res.error && res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function resolvePythonRuntime() {
+  const venvDirs = [
+    path.join(BACKEND_DIR, '.venv'),
+    path.join(PRIMARY_WORKSPACE, 'backend', '.venv'),
+  ].filter((dir, idx, arr) => fs.existsSync(dir) && arr.indexOf(dir) === idx);
+
+  const activeVenvDir = venvDirs[0] || path.join(BACKEND_DIR, '.venv');
+  const backendEnv = buildBackendEnv(activeVenvDir);
+
+  const candidates = [];
+  for (const venvDir of venvDirs) {
+    candidates.push(path.join(venvDir, 'Scripts', 'python.exe'));
+    candidates.push(path.join(venvDir, 'bin', 'python'));
+    const pyvenvHome = readPyvenvHome(venvDir);
+    if (pyvenvHome) {
+      candidates.push(path.join(pyvenvHome, 'python.exe'));
+      candidates.push(path.join(pyvenvHome, 'python'));
     }
   }
-  return 'python';
+
+  candidates.push(
+    path.join(process.env.APPDATA || '', 'uv', 'python', 'cpython-3.13-windows-x86_64-none', 'python.exe'),
+    'python',
+    'python3'
+  );
+
+  const seen = new Set();
+  for (const candidate of candidates) {
+    if (!candidate || seen.has(candidate)) continue;
+    seen.add(candidate);
+    const isCommandName = !candidate.includes(path.sep) && !candidate.includes('/');
+    if (!isCommandName && !fs.existsSync(candidate)) continue;
+    if (canRunPython(candidate, backendEnv)) {
+      return { pythonExe: candidate, env: backendEnv };
+    }
+  }
+
+  throw new Error(
+    'No runnable Python interpreter with FastAPI/Uvicorn was found. ' +
+    'Windows Application Control may have blocked backend\\.venv\\Scripts\\python.exe; ' +
+    'ensure base Python is installed and dependencies exist in backend\\.venv.'
+  );
 }
 
 function resolveViteScript() {
@@ -91,7 +163,6 @@ async function main() {
   console.log('  "Bolkar hisaab, bina rukawat dukaan."');
   console.log('======================================================\n');
 
-  const pythonExe = resolvePythonExecutable();
   const viteJs = resolveViteScript();
   const children = [];
 
@@ -107,11 +178,13 @@ async function main() {
       );
     }
   } else {
-    console.log('→ Starting FastAPI Backend Server on http://127.0.0.1:8000 ...');
+    const { pythonExe, env: backendEnv } = resolvePythonRuntime();
+    console.log(`→ Starting FastAPI Backend Server on http://127.0.0.1:8000 ...`);
+    console.log(`  Using Python: ${pythonExe}`);
     const backendProc = spawn(
       pythonExe,
       ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000', '--reload', '--reload-dir', 'app'],
-      { cwd: BACKEND_DIR, stdio: 'inherit' }
+      { cwd: BACKEND_DIR, env: backendEnv, stdio: 'inherit' }
     );
     backendProc.on('error', (err) => {
       console.error('Failed to start Backend process:', err.message);

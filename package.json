@@ -4,9 +4,11 @@
   "version": "1.0.0",
   "description": "DukaanSathi AI — Voice-First Business Management Copilot",
   "scripts": {
+    "postinstall": "npm --prefix frontend install --include=dev",
     "dev": "node run-app.mjs",
     "start": "node run-app.mjs",
-    "build": "npm --prefix frontend run build",
+    "build": "node -e \"const fs=require('fs'),cp=require('child_process');if(!fs.existsSync('frontend/node_modules/typescript/bin/tsc')){cp.execSync('npm --prefix frontend install --include=dev',{stdio:'inherit'})}cp.execSync('npm --prefix frontend run build',{stdio:'inherit'})\"",
+    "vercel-build": "npm run build",
     "test": "npm --prefix frontend run test"
   }
 }
